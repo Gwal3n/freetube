@@ -7,7 +7,7 @@ struct CommentRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let comment: Comment
     var isReply = false
-    /// Zero when the row sits inside a `CommentTreeGuide` branch so the elbow meets the avatar.
+    /// Zero when the row sits beside a `CommentTreeGuide` rail so the avatar clears the indent.
     var horizontalPadding: CGFloat = 16
     var repliesTitle: String? = nil
     var repliesExpanded = false

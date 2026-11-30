@@ -26,7 +26,10 @@ struct CommentsSection: View {
     /// How many direct children of one parent show before that branch's own Read more.
     private let branchPreviewLimit = 3
     private let replyAvatarSize: CGFloat = 24
-    private let treeGuideWidth: CGFloat = 14
+    /// Matches `replyAvatarSize` so each spine sits under its parent avatar's centre.
+    private let treeGuideWidth: CGFloat = 24
+    /// Visual nesting is capped here; deeper replies share the last column like YouTube does.
+    private let maxVisualDepth = 3
 
     init(
         videoID: String,
@@ -277,27 +280,31 @@ struct CommentsSection: View {
                     } else {
                         let replies = (model.repliesByCommentID[comment.id] ?? [])
                             .filter { !hiddenAuthors.hides($0) }
-                        ForEach(replyTreeItems(parent: comment, replies: replies)) { item in
-                            replyTreeItemRow(item)
-                        }
-
-                        if model.loadingReplyCommentIDs.contains(comment.id) {
-                            ProgressView()
-                                .controlSize(.small)
-                                .padding(.leading, 32)
-                        } else if model.replyContinuationTokens[comment.id] != nil {
-                            Button {
-                                Task { await model.loadMoreReplies(for: comment) }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "chevron.down")
-                                    Text("Load more replies")
-                                }
-                                .font(.caption)
+                        // Zero spacing keeps the vertical spines unbroken between rows; each
+                        // reply row supplies its own padding for visual breathing room.
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(replyTreeItems(parent: comment, replies: replies)) { item in
+                                replyTreeItemRow(item)
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.primary)
-                            .padding(.leading, 32)
+
+                            if model.loadingReplyCommentIDs.contains(comment.id) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .padding(.leading, 32)
+                            } else if model.replyContinuationTokens[comment.id] != nil {
+                                Button {
+                                    Task { await model.loadMoreReplies(for: comment) }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "chevron.down")
+                                        Text("Load more replies")
+                                    }
+                                    .font(.caption)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.primary)
+                                .padding(.leading, 32)
+                            }
                         }
                     }
                 }
@@ -319,66 +326,72 @@ struct CommentsSection: View {
         switch item {
         case .reply(let node):
             replyTreeRow(node)
-        case .readMore(let parentID, let remaining, let ancestorContinues):
+        case .readMore(let parentID, let remaining, let depth):
             branchReadMoreRow(
                 parentID: parentID,
                 remaining: remaining,
-                ancestorContinues: ancestorContinues
+                depth: depth
             )
         }
     }
 
     private func replyTreeRow(_ node: PresentedReply) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        let railWidth = treeGuideWidth * CGFloat(max(1, node.depth))
+        return CommentRow(
+            comment: node.comment,
+            isReply: true,
+            horizontalPadding: 0,
+            onSeek: { player.seek(to: $0) },
+            onOpenAuthor: authorAction(for: node.comment)
+        )
+        // Reserve the indent, then draw the rails behind that gap. A background is sized to the
+        // row's full height, so consecutive rows' rails meet with no gaps.
+        .padding(.leading, railWidth)
+        .padding(.trailing, 16)
+        .background(alignment: .leading) {
             CommentTreeGuide(
-                ancestorContinues: node.ancestorContinues,
-                hasMoreSiblings: node.hasMoreSiblings,
+                depth: node.depth,
+                parentBarContinues: node.parentBarContinues,
                 guideWidth: treeGuideWidth,
                 avatarCenterY: replyAvatarSize / 2 + 4
             )
-            CommentRow(
-                comment: node.comment,
-                isReply: true,
-                horizontalPadding: 0,
-                onSeek: { player.seek(to: $0) },
-                onOpenAuthor: authorAction(for: node.comment)
-            )
-            .padding(.trailing, 16)
         }
-        .padding(.leading, 20)
+        .padding(.leading, 16)
     }
 
     private func branchReadMoreRow(
         parentID: String,
         remaining: Int,
-        ancestorContinues: [Bool]
+        depth: Int
     ) -> some View {
-        HStack(alignment: .center, spacing: 0) {
-            CommentTreeGuide(
-                ancestorContinues: ancestorContinues,
-                hasMoreSiblings: false,
-                guideWidth: treeGuideWidth,
-                avatarCenterY: 10
-            )
-            Button {
-                withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                    _ = expandedBranchParentIDs.insert(parentID)
-                }
-            } label: {
-                Text(
-                    remaining == 1
-                        ? String(localized: "Read more")
-                        : String(localized: "Read more (\(remaining))")
-                )
-                .appFont(.caption, weight: .semibold)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
+        let railWidth = treeGuideWidth * CGFloat(max(1, depth))
+        return Button {
+            withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+                _ = expandedBranchParentIDs.insert(parentID)
             }
-            .buttonStyle(.plain)
-            .padding(.trailing, 16)
+        } label: {
+            Text(
+                remaining == 1
+                    ? String(localized: "Read more")
+                    : String(localized: "Read more (\(remaining))")
+            )
+            .appFont(.caption, weight: .semibold)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
         }
-        .padding(.leading, 20)
+        .buttonStyle(.plain)
+        .padding(.leading, railWidth)
+        .padding(.trailing, 16)
+        .background(alignment: .leading) {
+            CommentTreeGuide(
+                depth: depth,
+                parentBarContinues: true,
+                guideWidth: treeGuideWidth,
+                avatarCenterY: 10_000
+            )
+        }
+        .padding(.leading, 16)
         .accessibilityLabel("Read more replies")
     }
 
@@ -421,15 +434,16 @@ struct CommentsSection: View {
 
     private struct PresentedReply: Identifiable {
         let comment: Comment
+        /// Clamped visual depth; the guide draws this many vertical columns.
         let depth: Int
-        let ancestorContinues: [Bool]
-        let hasMoreSiblings: Bool
+        /// Whether the parent rail continues below this row (later siblings or descendants).
+        let parentBarContinues: Bool
         var id: String { comment.id }
     }
 
     private enum ReplyTreeItem: Identifiable {
         case reply(PresentedReply)
-        case readMore(parentID: String, remaining: Int, ancestorContinues: [Bool])
+        case readMore(parentID: String, remaining: Int, depth: Int)
 
         var id: String {
             switch self {
@@ -459,39 +473,32 @@ struct CommentsSection: View {
         }
 
         var ordered: [ReplyTreeItem] = []
-        func appendChildren(of parentID: String, depth: Int, ancestorContinues: [Bool]) {
+        func appendChildren(of parentID: String, depth: Int) {
             let kids = children[parentID] ?? []
             guard !kids.isEmpty else { return }
             let revealAll = expandedBranchParentIDs.contains(parentID)
                 || kids.count <= branchPreviewLimit
             let visible = revealAll ? kids : Array(kids.prefix(branchPreviewLimit))
             let remaining = kids.count - visible.count
+            let clampedDepth = min(maxVisualDepth, depth)
 
             for (index, reply) in visible.enumerated() {
                 let isLastVisible = index == visible.count - 1
-                let hasMoreSiblings = !isLastVisible || remaining > 0
-                let clampedDepth = min(5, depth)
-                let guides = Array(ancestorContinues.prefix(max(clampedDepth - 1, 0)))
+                let hasFollowingSibling = !isLastVisible || remaining > 0
+                let hasChildren = !(children[reply.id] ?? []).isEmpty
                 ordered.append(
                     .reply(
                         PresentedReply(
                             comment: reply,
                             depth: clampedDepth,
-                            ancestorContinues: guides,
-                            hasMoreSiblings: hasMoreSiblings
+                            // Keep the parent rail alive past this row when a sibling or one of
+                            // this reply's own descendants follows, so rails stay continuous.
+                            parentBarContinues: hasFollowingSibling || hasChildren
                         )
                     )
                 )
-                var nextAncestors = guides
-                if clampedDepth >= 1 {
-                    nextAncestors.append(hasMoreSiblings)
-                }
-                // Cap visual nesting at 5; deeper replies still render at that indent.
-                appendChildren(
-                    of: reply.id,
-                    depth: depth + 1,
-                    ancestorContinues: nextAncestors
-                )
+                // Cap visual nesting; deeper replies still render at the last indent column.
+                appendChildren(of: reply.id, depth: depth + 1)
             }
 
             if remaining > 0 {
@@ -499,12 +506,12 @@ struct CommentsSection: View {
                     .readMore(
                         parentID: parentID,
                         remaining: remaining,
-                        ancestorContinues: ancestorContinues
+                        depth: clampedDepth
                     )
                 )
             }
         }
-        appendChildren(of: rootID, depth: 1, ancestorContinues: [])
+        appendChildren(of: rootID, depth: 1)
         return ordered
     }
 
