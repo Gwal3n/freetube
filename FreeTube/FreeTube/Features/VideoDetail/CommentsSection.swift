@@ -291,11 +291,14 @@ struct CommentsSection: View {
                expandedReplyCommentIDs.contains(comment.id),
                comment.replyCount > 0,
                comment.replyContinuationToken != nil {
-                CommentRootSpine(
-                    x: commentLeadingInset + treeFirstRailX,
-                    startY: CommentRow.topLevelVerticalPadding
-                        + CommentRow.avatarSize(isReply: false) + 3
-                )
+                GeometryReader { proxy in
+                    CommentRootSpine(
+                        x: commentLeadingInset + treeFirstRailX,
+                        startY: CommentRow.topLevelVerticalPadding
+                            + CommentRow.avatarSize(isReply: false) + 3
+                    )
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                }
             }
         }
 
@@ -380,15 +383,21 @@ struct CommentsSection: View {
         .padding(.trailing, commentLeadingInset)
         .background(alignment: .leading) {
             if showCommentAuthorPhotos {
-                CommentTreeGuide(
-                    depth: node.depth,
-                    ancestorContinues: node.ancestorContinues,
-                    parentBarContinues: node.parentBarContinues,
-                    step: treeStep,
-                    firstRailX: treeFirstRailX,
-                    indentWidth: indent,
-                    avatarCenterY: replyAvatarCenterY
-                )
+                // GeometryReader forces a real row height into the guide. A bare Canvas/Shape
+                // background was often proposed height 0, so the rails never painted.
+                GeometryReader { proxy in
+                    CommentTreeGuide(
+                        depth: node.depth,
+                        ancestorContinues: node.ancestorContinues,
+                        parentBarContinues: node.parentBarContinues,
+                        step: treeStep,
+                        firstRailX: treeFirstRailX,
+                        indentWidth: indent,
+                        avatarCenterY: replyAvatarCenterY
+                    )
+                    .frame(width: indent, height: proxy.size.height, alignment: .leading)
+                }
+                .frame(width: indent)
             }
         }
         .padding(.leading, commentLeadingInset)
@@ -423,15 +432,19 @@ struct CommentsSection: View {
         // branch's own rail end above it.
         .background(alignment: .leading) {
             if showCommentAuthorPhotos {
-                CommentTreeGuide(
-                    depth: depth,
-                    ancestorContinues: ancestorContinues,
-                    parentBarContinues: false,
-                    step: treeStep,
-                    firstRailX: treeFirstRailX,
-                    indentWidth: indent,
-                    avatarCenterY: 0
-                )
+                GeometryReader { proxy in
+                    CommentTreeGuide(
+                        depth: depth,
+                        ancestorContinues: ancestorContinues,
+                        parentBarContinues: false,
+                        step: treeStep,
+                        firstRailX: treeFirstRailX,
+                        indentWidth: indent,
+                        avatarCenterY: 0
+                    )
+                    .frame(width: indent, height: proxy.size.height, alignment: .leading)
+                }
+                .frame(width: indent)
             }
         }
         .padding(.leading, commentLeadingInset)

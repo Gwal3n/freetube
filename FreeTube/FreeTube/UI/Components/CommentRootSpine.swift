@@ -15,18 +15,27 @@ struct CommentRootSpine: View {
     let startY: CGFloat
 
     var body: some View {
-        Canvas { context, size in
-            guard startY < size.height else { return }
-            var rail = Path()
-            rail.move(to: CGPoint(x: x, y: max(startY, 0)))
-            rail.addLine(to: CGPoint(x: x, y: size.height))
-            context.stroke(
-                rail,
-                with: .color(CommentTreeGuide.lineColor),
+        CommentRootSpineShape(x: x, startY: startY)
+            .stroke(
+                CommentTreeGuide.lineColor,
                 style: StrokeStyle(lineWidth: CommentTreeGuide.lineWidth, lineCap: .butt)
             )
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+@available(iOS 17.0, *)
+private struct CommentRootSpineShape: Shape {
+    let x: CGFloat
+    let startY: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard startY < rect.height else { return path }
+        path.move(to: CGPoint(x: x, y: max(startY, 0)))
+        path.addLine(to: CGPoint(x: x, y: rect.height))
+        return path
     }
 }
