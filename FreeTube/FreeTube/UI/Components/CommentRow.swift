@@ -4,6 +4,12 @@ import UIKit
 import Kingfisher
 
 struct CommentRow: View {
+    /// Layout values the comment tree shares so its rails line up with the avatars they belong to.
+    static func avatarSize(isReply: Bool) -> CGFloat { isReply ? 20 : 30 }
+    static let contentSpacing: CGFloat = 10
+    static let replyVerticalPadding: CGFloat = 6
+    static let topLevelVerticalPadding: CGFloat = 10
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let comment: Comment
     var isReply = false
@@ -21,10 +27,10 @@ struct CommentRow: View {
         comment.bodyText.count > 240 || comment.bodyText.filter(\.isNewline).count >= 3
     }
 
-    private var avatarSize: CGFloat { isReply ? 24 : 30 }
+    private var avatarSize: CGFloat { Self.avatarSize(isReply: isReply) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Self.contentSpacing) {
             if showAuthorPhotos {
                 if let onOpenAuthor {
                     Button(action: onOpenAuthor) { authorAvatar }
@@ -92,7 +98,7 @@ struct CommentRow: View {
         }
         .padding(.horizontal, horizontalPadding)
         // Top-level threads get a consistent gap between them; replies stay tight under their parent.
-        .padding(.vertical, isReply ? 4 : 10)
+        .padding(.vertical, isReply ? Self.replyVerticalPadding : Self.topLevelVerticalPadding)
     }
 
     private var authorIdentity: some View {
