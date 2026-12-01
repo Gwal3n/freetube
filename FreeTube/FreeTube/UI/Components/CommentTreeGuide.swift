@@ -12,7 +12,7 @@ import SwiftUI
 /// avatar column, so the spine keeps showing the thread's structure.
 @available(iOS 17.0, *)
 struct CommentTreeGuide: View {
-    /// Line weight and colour shared with `CommentRootSpine` so the spine above the replies
+    /// Line weight and colour shared with `CommentThreadSpine` so the spine above the replies
     /// matches the rails inside them.
     ///
     /// Use a concrete (non-semantic) colour: `Color.secondary` can resolve to clear when stroked.
@@ -58,7 +58,9 @@ struct CommentTreeGuide: View {
             )
             .stroke(
                 Self.lineColor,
-                style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round, lineJoin: .round)
+                // Butt caps: consecutive rows' rails share an exact edge, so no cap bleeds into
+                // the neighbouring row and doubles the alpha at every row boundary.
+                style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .butt, lineJoin: .round)
             )
             .frame(width: max(indentWidth, 1), height: max(height, 1), alignment: .topLeading)
         }
@@ -99,7 +101,9 @@ private struct CommentTreeGuideShape: Shape {
             path.addLine(to: CGPoint(x: parentX, y: height))
         }
 
-        // Parent rail: drop from above, sweep right, and stop just short of the avatar.
+        // Parent rail: sweep right into the avatar. When the rail already runs past this row the
+        // elbow starts on the rail instead of redrawing its top segment — stroking the same
+        // pixels twice doubles the alpha and makes the junction glow brighter than the line.
         guard depth >= 1, avatarCenterY > 0, avatarCenterY < height else { return path }
         let armEndX = indentWidth - armGap
         let travel = armEndX - parentX
@@ -108,11 +112,17 @@ private struct CommentTreeGuideShape: Shape {
         let radius = min(cornerRadius, avatarCenterY, travel)
         // Cubic control offset that turns the joint into a circular quarter arc.
         let control = radius * 0.552_284_75
-        path.move(to: CGPoint(x: parentX, y: 0))
-        path.addLine(to: CGPoint(x: parentX, y: avatarCenterY - radius))
+        let curveStartY = avatarCenterY - radius
+
+        if parentBarContinues {
+            path.move(to: CGPoint(x: parentX, y: curveStartY))
+        } else {
+            path.move(to: CGPoint(x: parentX, y: 0))
+            path.addLine(to: CGPoint(x: parentX, y: curveStartY))
+        }
         path.addCurve(
             to: CGPoint(x: parentX + radius, y: avatarCenterY),
-            control1: CGPoint(x: parentX, y: avatarCenterY - radius + control),
+            control1: CGPoint(x: parentX, y: curveStartY + control),
             control2: CGPoint(x: parentX + radius - control, y: avatarCenterY)
         )
         path.addLine(to: CGPoint(x: armEndX, y: avatarCenterY))

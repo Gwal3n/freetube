@@ -1,14 +1,13 @@
 import SwiftUI
 
-/// Draws the single rail that carries a top-level comment's spine from below its avatar into the
-/// reply block underneath it.
+/// A single vertical rail that carries a thread's spine past a row that owns replies.
 ///
-/// The first reply row starts its own parent rail in the same column, so this segment only needs
-/// to bridge the parent row's lower half; painting it as an overlay sized to the row keeps the two
-/// pieces joined when the row's height changes. Like `CommentTreeGuide`, it measures the row
-/// instead of trusting an unspecified height, so it cannot be laid out at zero height.
+/// Used twice: from below a top-level comment's avatar into its reply block, and from below a
+/// reply's avatar down to its children. The rail is drawn from a concrete row height
+/// (`GeometryReader`), so it cannot be laid out at zero height, and its butt cap meets the child
+/// row's rail exactly instead of overlapping it.
 @available(iOS 17.0, *)
-struct CommentRootSpine: View {
+struct CommentThreadSpine: View {
     /// Rail centre, measured from the view's leading edge.
     let x: CGFloat
     /// Distance from the top of the view to where the rail becomes visible, placing it just under
@@ -17,10 +16,10 @@ struct CommentRootSpine: View {
 
     var body: some View {
         GeometryReader { proxy in
-            CommentRootSpineShape(x: x, startY: startY)
+            CommentThreadSpineShape(x: x, startY: startY)
                 .stroke(
                     CommentTreeGuide.lineColor,
-                    style: StrokeStyle(lineWidth: CommentTreeGuide.lineWidth, lineCap: .round)
+                    style: StrokeStyle(lineWidth: CommentTreeGuide.lineWidth, lineCap: .butt)
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
@@ -30,7 +29,7 @@ struct CommentRootSpine: View {
 }
 
 @available(iOS 17.0, *)
-private struct CommentRootSpineShape: Shape {
+private struct CommentThreadSpineShape: Shape {
     let x: CGFloat
     let startY: CGFloat
 
