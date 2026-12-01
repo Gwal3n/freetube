@@ -1,29 +1,30 @@
 import SwiftUI
 
-/// Draws the vertical reply-thread rails for one reply row, including the rounded elbow that
-/// connects the parent's rail into this row's avatar.
+/// Draws the reply-thread rails for one reply row: the ancestor columns that pass through it and
+/// the parent rail that curves into this row's avatar.
 ///
-/// YouTube's thread uses straight 1 pt spines and a quarter-circle elbow into each child avatar;
-/// there is no square "L" and no last-sibling corner. The elbow only replaces the corner: the
-/// parent rail still runs full height whenever a later sibling (or that sibling's subtree) needs
-/// to reach it, so the spine stays continuous. Every reply row paints its own guide as a
-/// background sized to the row, which makes consecutive rows' rails meet with no seams.
+/// YouTube's thread is a 1 pt spine under each avatar with a quarter-circle elbow into every
+/// child. The geometry is measured from the row itself (`GeometryReader`) and handed to a stroked
+/// path, because a guide that relies on an unspecified height — a bare `Canvas` in a `.background`
+/// inside a lazy stack — is laid out at zero height and paints nothing at all.
+///
+/// Rails are drawn even when comment avatars are hidden: the row's indent still reserves the
+/// avatar column, so the spine keeps showing the thread's structure.
 @available(iOS 17.0, *)
 struct CommentTreeGuide: View {
     /// Line weight and colour shared with `CommentRootSpine` so the spine above the replies
     /// matches the rails inside them.
     ///
-    /// Use a concrete (non-semantic) colour: `Color.secondary` often resolves to clear inside
-    /// canvas/shape strokes and the rails disappear.
+    /// Use a concrete (non-semantic) colour: `Color.secondary` can resolve to clear when stroked.
     static let lineWidth: CGFloat = 1
-    static let lineColor = Color.primary.opacity(0.28)
+    static let lineColor = Color.primary.opacity(0.35)
 
-    /// Visual depth of the row being drawn (1 = a direct reply).
+    /// Visual depth of the row (1 = a direct reply).
     let depth: Int
     /// Continuation flags for the ancestor rails, columns `0 ..< depth - 1`. A `false` column is
     /// a completed subtree above this row, so its rail must not run through the row.
     let ancestorContinues: [Bool]
-    /// Whether the parent rail runs past this row to a later sibling.
+    /// Whether the parent rail runs past this row to a later sibling (or a clamped child).
     let parentBarContinues: Bool
     /// Horizontal distance between adjacent rails.
     let step: CGFloat
@@ -32,7 +33,7 @@ struct CommentTreeGuide: View {
     /// Distance from the guide's leading edge to this row's avatar, i.e. its indent.
     let indentWidth: CGFloat
     /// Vertical centre of this row's avatar, from the top of the row. `0` suppresses the elbow
-    /// for rows that have no avatar (such as a branch's Read more control).
+    /// for rows that have no avatar.
     let avatarCenterY: CGFloat
     /// Radius of the elbow. The reference curve is roughly as wide as the gap it spans.
     var cornerRadius: CGFloat = 12
@@ -40,21 +41,27 @@ struct CommentTreeGuide: View {
     var armGap: CGFloat = 4
 
     var body: some View {
-        // A Shape (unlike a bare Canvas) reliably fills the height proposed by `.background`.
-        CommentTreeGuideShape(
-            depth: depth,
-            ancestorContinues: ancestorContinues,
-            parentBarContinues: parentBarContinues,
-            step: step,
-            firstRailX: firstRailX,
-            indentWidth: indentWidth,
-            avatarCenterY: avatarCenterY,
-            cornerRadius: cornerRadius,
-            armGap: armGap
-        )
-        .stroke(Self.lineColor, style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round, lineJoin: .round))
-        .frame(width: max(indentWidth, 1))
-        .frame(maxHeight: .infinity)
+        GeometryReader { proxy in
+            // The overlay hands this view the row's concrete size, so the shape always receives a
+            // height. Guarding it here keeps a zero-sized probe from drawing a diagonal stub.
+            let height = proxy.size.height
+            CommentTreeGuideShape(
+                depth: depth,
+                ancestorContinues: ancestorContinues,
+                parentBarContinues: parentBarContinues,
+                step: step,
+                firstRailX: firstRailX,
+                indentWidth: indentWidth,
+                avatarCenterY: avatarCenterY,
+                cornerRadius: cornerRadius,
+                armGap: armGap
+            )
+            .stroke(
+                Self.lineColor,
+                style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round, lineJoin: .round)
+            )
+            .frame(width: max(indentWidth, 1), height: max(height, 1), alignment: .topLeading)
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -77,6 +84,8 @@ private struct CommentTreeGuideShape: Shape {
         let height = rect.height
         guard height > 0.5 else { return path }
 
+        // Ancestor rails: this row lives inside each open subtree, so they pass straight through
+        // the full row height and meet the rails of the rows above and below with no seam.
         for (column, continues) in ancestorContinues.enumerated() where continues {
             let x = firstRailX + CGFloat(column) * step
             path.move(to: CGPoint(x: x, y: 0))
@@ -97,6 +106,7 @@ private struct CommentTreeGuideShape: Shape {
         guard travel > 0.5 else { return path }
 
         let radius = min(cornerRadius, avatarCenterY, travel)
+        // Cubic control offset that turns the joint into a circular quarter arc.
         let control = radius * 0.552_284_75
         path.move(to: CGPoint(x: parentX, y: 0))
         path.addLine(to: CGPoint(x: parentX, y: avatarCenterY - radius))

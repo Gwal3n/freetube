@@ -20,7 +20,10 @@ struct CommentsSection: View {
     @AppStorage("featuredCommentsNearPlaybackOnly") private var featuredCommentsNearPlaybackOnly = false
     @AppStorage("autoLoadMoreComments") private var autoLoadMoreComments = true
     @AppStorage("openCommentAuthorChannels") private var openCommentAuthorChannels = false
-    @AppStorage("showCommentAuthorPhotos") private var showCommentAuthorPhotos = true
+    /// Only the top-level spine below a parent avatar needs this: with avatars hidden the parent's
+    /// text starts at the row's leading edge, so a rail at the avatar column would run through it.
+    /// Reply-row guides are drawn either way — the reply indent always reserves the avatar column.
+    @AppStorage("showCommentAuthorPhotos") private var showsCommentAuthorPhotos = true
     @AppStorage("pinCommentsHeading") private var pinCommentsHeading = false
     @State private var hiddenAuthors = HiddenCommentAuthorsStore.shared
 
@@ -286,19 +289,17 @@ struct CommentsSection: View {
             onOpenAuthor: authorAction(for: comment)
         )
         // Carry the thread's first rail from just under the parent avatar into the reply block.
-        .background(alignment: .topLeading) {
-            if showCommentAuthorPhotos,
+        // Overlay (not background) so the guide is sized to the row rather than proposed nil.
+        .overlay {
+            if showsCommentAuthorPhotos,
                expandedReplyCommentIDs.contains(comment.id),
                comment.replyCount > 0,
                comment.replyContinuationToken != nil {
-                GeometryReader { proxy in
-                    CommentRootSpine(
-                        x: commentLeadingInset + treeFirstRailX,
-                        startY: CommentRow.topLevelVerticalPadding
-                            + CommentRow.avatarSize(isReply: false) + 3
-                    )
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                }
+                CommentRootSpine(
+                    x: commentLeadingInset + treeFirstRailX,
+                    startY: CommentRow.topLevelVerticalPadding
+                        + CommentRow.avatarSize(isReply: false) + 3
+                )
             }
         }
 
@@ -370,37 +371,31 @@ struct CommentsSection: View {
 
     private func replyTreeRow(_ node: PresentedReply) -> some View {
         let indent = treeIndent(node.depth)
-        return CommentRow(
-            comment: node.comment,
-            isReply: true,
-            horizontalPadding: 0,
-            onSeek: { player.seek(to: $0) },
-            onOpenAuthor: authorAction(for: node.comment)
-        )
-        // Reserve the indent, then draw the rails behind that gap. A background is sized to the
-        // row's full height, so consecutive rows' rails meet with no gaps.
-        .padding(.leading, indent)
-        .padding(.trailing, commentLeadingInset)
-        .background(alignment: .leading) {
-            if showCommentAuthorPhotos {
-                // GeometryReader forces a real row height into the guide. A bare Canvas/Shape
-                // background was often proposed height 0, so the rails never painted.
-                GeometryReader { proxy in
-                    CommentTreeGuide(
-                        depth: node.depth,
-                        ancestorContinues: node.ancestorContinues,
-                        parentBarContinues: node.parentBarContinues,
-                        step: treeStep,
-                        firstRailX: treeFirstRailX,
-                        indentWidth: indent,
-                        avatarCenterY: replyAvatarCenterY
-                    )
-                    .frame(width: indent, height: proxy.size.height, alignment: .leading)
-                }
-                .frame(width: indent)
-            }
+        // HStack sizes from the comment; the overlay then paints rails into that concrete frame,
+        // which keeps the guide's height equal to the row it belongs to.
+        return HStack(alignment: .top, spacing: 0) {
+            Color.clear.frame(width: indent)
+            CommentRow(
+                comment: node.comment,
+                isReply: true,
+                horizontalPadding: 0,
+                onSeek: { player.seek(to: $0) },
+                onOpenAuthor: authorAction(for: node.comment)
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, commentLeadingInset)
+        .overlay {
+            CommentTreeGuide(
+                depth: node.depth,
+                ancestorContinues: node.ancestorContinues,
+                parentBarContinues: node.parentBarContinues,
+                step: treeStep,
+                firstRailX: treeFirstRailX,
+                indentWidth: indent,
+                avatarCenterY: replyAvatarCenterY
+            )
+        }
+        .padding(.horizontal, commentLeadingInset)
     }
 
     private func branchReadMoreRow(
@@ -410,44 +405,37 @@ struct CommentsSection: View {
         ancestorContinues: [Bool]
     ) -> some View {
         let indent = treeIndent(depth)
-        return Button {
-            withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                _ = expandedBranchParentIDs.insert(parentID)
-            }
-        } label: {
-            Text(
-                remaining == 1
-                    ? String(localized: "Read more")
-                    : String(localized: "Read more (\(remaining))")
-            )
-            .appFont(.caption, weight: .semibold)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-        }
-        .buttonStyle(.plain)
-        .padding(.leading, indent)
-        .padding(.trailing, commentLeadingInset)
-        // This control is the last row of its branch: keep the open ancestor rails, but let the
-        // branch's own rail end above it.
-        .background(alignment: .leading) {
-            if showCommentAuthorPhotos {
-                GeometryReader { proxy in
-                    CommentTreeGuide(
-                        depth: depth,
-                        ancestorContinues: ancestorContinues,
-                        parentBarContinues: false,
-                        step: treeStep,
-                        firstRailX: treeFirstRailX,
-                        indentWidth: indent,
-                        avatarCenterY: 0
-                    )
-                    .frame(width: indent, height: proxy.size.height, alignment: .leading)
+        return HStack(alignment: .top, spacing: 0) {
+            Color.clear.frame(width: indent)
+            Button {
+                withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+                    _ = expandedBranchParentIDs.insert(parentID)
                 }
-                .frame(width: indent)
+            } label: {
+                Text(
+                    remaining == 1
+                        ? String(localized: "Read more")
+                        : String(localized: "Read more (\(remaining))")
+                )
+                .appFont(.caption, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
             }
+            .buttonStyle(.plain)
         }
-        .padding(.leading, commentLeadingInset)
+        .overlay {
+            CommentTreeGuide(
+                depth: depth,
+                ancestorContinues: ancestorContinues,
+                parentBarContinues: false,
+                step: treeStep,
+                firstRailX: treeFirstRailX,
+                indentWidth: indent,
+                avatarCenterY: replyAvatarCenterY
+            )
+        }
+        .padding(.horizontal, commentLeadingInset)
         .accessibilityLabel("Read more replies")
     }
 
