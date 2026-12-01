@@ -45,9 +45,28 @@ struct CommentsSection: View {
         CommentRow.replyVerticalPadding + CommentRow.authorLineHeight / 2
     }
 
-    /// Distance from a reply guide's leading edge to that row's avatar, i.e. its indent.
+    /// Centre of the rail that carries a nesting level, measured from the reply guide's leading
+    /// edge. Level 0 is the thread spine; level 1 is the spine a direct reply's children hang
+    /// from, and so on. The rail sits where that level's avatar centre is when photos are shown.
+    private func treeRailX(_ level: Int) -> CGFloat {
+        treeFirstRailX + CGFloat(level) * treeStep
+    }
+
+    /// Distance from a reply guide's leading edge to that row's content.
+    ///
+    /// With photos shown this is the avatar's leading edge. With photos hidden it is the text,
+    /// pushed just past the row's own rail column: a rail that shares a row with text must stay
+    /// in the gutter left of it, otherwise the spine strikes through the comment.
     private func treeIndent(_ depth: Int) -> CGFloat {
-        treeFirstRailX + CGFloat(depth) * treeStep - CommentRow.avatarSize(isReply: true) / 2
+        showsCommentAuthorPhotos
+            ? treeRailX(depth) - CommentRow.avatarSize(isReply: true) / 2
+            : treeRailX(depth) + CommentTreeGuide.hiddenRailGap
+    }
+
+    /// Leading padding of the top-level row. Hidden photos still need a gutter for the thread
+    /// spine, so its text starts just right of the same column the avatar would occupy.
+    private var treeTopLevelGutter: CGFloat {
+        showsCommentAuthorPhotos ? 0 : treeFirstRailX + CommentTreeGuide.hiddenRailGap
     }
 
     init(
@@ -276,6 +295,7 @@ struct CommentsSection: View {
     private func commentThread(_ comment: Comment) -> some View {
         CommentRow(
             comment: comment,
+            leadingGutter: treeTopLevelGutter,
             repliesTitle: comment.replyCount > 0 && comment.replyContinuationToken != nil
                 ? (expandedReplyCommentIDs.contains(comment.id)
                     ? String(localized: "Hide replies")
@@ -288,17 +308,20 @@ struct CommentsSection: View {
             onSeek: { player.seek(to: $0) },
             onOpenAuthor: authorAction(for: comment)
         )
-        // Carry the thread's first rail from just under the parent avatar into the reply block.
-        // Overlay (not background) so the guide is sized to the row rather than proposed nil.
+        // Carry the thread's first rail from the parent row into the reply block. Overlay (not
+        // background) so the guide is sized to the row rather than proposed nil.
         .overlay {
-            if showsCommentAuthorPhotos,
-               expandedReplyCommentIDs.contains(comment.id),
+            if expandedReplyCommentIDs.contains(comment.id),
                comment.replyCount > 0,
                comment.replyContinuationToken != nil {
                 CommentThreadSpine(
                     x: commentLeadingInset + treeFirstRailX,
-                    startY: CommentRow.topLevelVerticalPadding
-                        + CommentRow.avatarSize(isReply: false) + 3
+                    // Below the avatar when it is visible; otherwise on the author line, which
+                    // the rail can share with the text because the text sits in its own gutter.
+                    startY: showsCommentAuthorPhotos
+                        ? CommentRow.topLevelVerticalPadding
+                            + CommentRow.avatarSize(isReply: false) + 3
+                        : CommentRow.topLevelVerticalPadding + CommentRow.authorLineHeight / 2
                 )
             }
         }
@@ -346,6 +369,7 @@ struct CommentsSection: View {
 
     private func replyTreeRow(_ node: PresentedReply) -> some View {
         let indent = treeIndent(node.depth)
+        let avatarCenterY = showsCommentAuthorPhotos ? replyAvatarCenterY : replyAuthorLineCenterY
         // HStack sizes from the comment; the overlay then paints rails into that concrete frame,
         // which keeps the guide's height equal to the row it belongs to.
         return HStack(alignment: .top, spacing: 0) {
@@ -360,33 +384,28 @@ struct CommentsSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay {
-            ZStack(alignment: .topLeading) {
-                CommentTreeGuide(
-                    depth: node.depth,
-                    ancestorContinues: node.ancestorContinues,
-                    parentBarContinues: node.parentBarContinues,
-                    step: treeStep,
-                    firstRailX: treeFirstRailX,
-                    indentWidth: indent,
-                    // With photos hidden the elbow meets the handle; with avatars it meets the
-                    // circle's centre, which sits a little lower.
-                    avatarCenterY: showsCommentAuthorPhotos
-                        ? replyAvatarCenterY
-                        : replyAuthorLineCenterY
-                )
-
-                if showsCommentAuthorPhotos, node.hasChildren, node.depth < maxVisualDepth {
-                    // Bridge the parent row from the bottom of its avatar down to its replies so
-                    // the spine reads as one line instead of stopping at the avatar. Capped rows
-                    // are skipped: their children branch off the rail left of the avatar, not the
-                    // avatar's own column.
-                    CommentThreadSpine(
-                        x: indent + CommentRow.avatarSize(isReply: true) / 2,
-                        startY: CommentRow.replyVerticalPadding
-                            + CommentRow.avatarSize(isReply: true) + 2
-                    )
-                }
-            }
+            CommentTreeGuide(
+                depth: node.depth,
+                ancestorContinues: node.ancestorContinues,
+                parentBarContinues: node.parentBarContinues,
+                step: treeStep,
+                firstRailX: treeFirstRailX,
+                // With photos hidden the elbow meets the handle; with avatars it meets the
+                // circle's centre, which sits a little lower.
+                avatarCenterY: avatarCenterY,
+                armEndX: indent - CommentTreeGuide.armGap,
+                // The spine that carries this row's replies. Capped rows are skipped: their
+                // children branch off the parent rail that `parentBarContinues` already keeps.
+                childrenSpineX: node.hasChildren && node.depth < maxVisualDepth
+                    ? treeRailX(node.depth)
+                    : nil,
+                // Visible, the spine starts under the avatar so it never crosses the photo.
+                // Hidden, it starts on the elbow's own arm, which turns the branch into one
+                // continuous stroke instead of a curve with a floating stub beneath it.
+                childrenSpineStartY: showsCommentAuthorPhotos
+                    ? CommentRow.replyVerticalPadding + CommentRow.avatarSize(isReply: true) + 2
+                    : avatarCenterY
+            )
         }
         .padding(.horizontal, commentLeadingInset)
     }
@@ -428,8 +447,10 @@ struct CommentsSection: View {
                 parentBarContinues: false,
                 step: treeStep,
                 firstRailX: treeFirstRailX,
-                indentWidth: indent,
-                avatarCenterY: rowVerticalPadding + CommentRow.authorLineHeight / 2
+                avatarCenterY: rowVerticalPadding + CommentRow.authorLineHeight / 2,
+                armEndX: indent - CommentTreeGuide.armGap,
+                childrenSpineX: nil,
+                childrenSpineStartY: 0
             )
         }
         .padding(.horizontal, commentLeadingInset)
