@@ -359,6 +359,10 @@ struct CommentsSection: View {
                     reduceMotion ? nil : InterfaceMotion.content,
                     value: model.repliesByCommentID[comment.id]?.count ?? 0
                 )
+                .animation(
+                    reduceMotion ? nil : InterfaceMotion.content,
+                    value: collapsedReplyIDs
+                )
             }
         }
     }
@@ -368,8 +372,14 @@ struct CommentsSection: View {
         switch item {
         case .reply(let node):
             replyTreeRow(node, threadParent: threadParent)
+                .transition(.opacity)
         case .collapsedBranch(let branch):
+            // The folded row grows in from the parent's indent instead of popping into place,
+            // so folding a branch reads as the replies gathering into one line.
             collapsedBranchRow(branch, threadParent: threadParent)
+                .transition(
+                    .opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading))
+                )
         }
     }
 
@@ -429,7 +439,7 @@ struct CommentsSection: View {
                                 )
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BranchRailButtonStyle())
                         .offset(x: indent, y: avatarBottom)
                         .accessibilityLabel(node.isCollapsed ? "View replies" : "Hide replies")
                     }
@@ -466,7 +476,7 @@ struct CommentsSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsiveButtonStyle())
             .foregroundStyle(.primary)
             .accessibilityLabel("View replies")
         }
@@ -623,7 +633,7 @@ struct CommentsSection: View {
                                 .frame(width: treeStep, height: proxy.size.height)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BranchRailButtonStyle())
                         .accessibilityLabel(
                             collapsedReplyIDs.contains(ownerID)
                                 ? Text("View replies")
@@ -649,13 +659,39 @@ struct CommentsSection: View {
                 Color.clear
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BranchRailButtonStyle())
             .frame(
                 width: CommentRow.avatarSize(isReply: false),
                 height: max(proxy.size.height - topInset, 0)
             )
             .offset(x: commentLeadingInset, y: topInset)
             .accessibilityLabel("Hide replies")
+        }
+    }
+
+    /// Touch acknowledgement for the invisible rail columns in a reply's gutter. The band sits
+    /// over the 1 pt rail under the finger, so a tap shows which branch is about to fold before
+    /// the subtree collapses, and the fade on release softens the layout change that follows.
+    private struct BranchRailButtonStyle: ButtonStyle {
+        /// Narrower than the `treeStep`-wide tap slice, so neighbouring columns keep a gap and
+        /// the highlight reads as the rail brightening rather than a block of the gutter.
+        private let bandWidth: CGFloat = 14
+
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .overlay {
+                    Capsule(style: .continuous)
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : 0))
+                        .frame(width: bandWidth)
+                        .padding(.vertical, 1)
+                        .allowsHitTesting(false)
+                }
+                .animation(
+                    reduceMotion ? nil : .easeOut(duration: 0.12),
+                    value: configuration.isPressed
+                )
         }
     }
 
