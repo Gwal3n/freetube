@@ -792,6 +792,13 @@
       "fr" : { "stringUnit" : { "state" : "translated", "value" : "Fermer le lecteur plein écran" } },
       "ru" : { "stringUnit" : { "state" : "translated", "value" : "Закрыть полноэкранный плеер" } }
     } },
+    "Collapse branch" : { "localizations" : {
+      "de" : { "stringUnit" : { "state" : "translated", "value" : "Zweig einklappen" } },
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Collapse branch" } },
+      "es" : { "stringUnit" : { "state" : "translated", "value" : "Contraer rama" } },
+      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Réduire la branche" } },
+      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Свернуть ветку" } }
+    } },
     "Collapsed description preview" : { "localizations" : {
       "de" : { "stringUnit" : { "state" : "translated", "value" : "Vorschau der eingeklappten Beschreibung" } },
       "en" : { "stringUnit" : { "state" : "translated", "value" : "Collapsed description preview" } },
@@ -4046,6 +4053,13 @@
       "es" : { "stringUnit" : { "state" : "translated", "value" : "Intervalo de recuento de vistas" } },
       "fr" : { "stringUnit" : { "state" : "translated", "value" : "Intervalle du nombre de vues" } },
       "ru" : { "stringUnit" : { "state" : "translated", "value" : "Интервал обновления просмотров" } }
+    } },
+    "View replies" : { "localizations" : {
+      "de" : { "stringUnit" : { "state" : "translated", "value" : "Antworten anzeigen" } },
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "View replies" } },
+      "es" : { "stringUnit" : { "state" : "translated", "value" : "Ver respuestas" } },
+      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Afficher les réponses" } },
+      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Показать ответы" } }
     } },
     "View transcript" : { "localizations" : {
       "de" : { "stringUnit" : { "state" : "translated", "value" : "Transkript anzeigen" } },
