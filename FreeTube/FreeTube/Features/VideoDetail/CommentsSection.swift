@@ -11,6 +11,9 @@ struct CommentsSection: View {
     @State private var isExpanded = false
     @State private var collapseAfterScroll = false
     @State private var expandedReplyCommentIDs: Set<String> = []
+    /// Replies whose own branch is folded away. Tapping the rail beside a reply toggles this,
+    /// which hides only that comment's descendants and leaves its siblings in place.
+    @State private var collapsedReplyIDs: Set<String> = []
     @State private var isHeadingPinned = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerStateManager.self) private var player
@@ -295,11 +298,14 @@ struct CommentsSection: View {
                expandedReplyCommentIDs.contains(comment.id),
                comment.replyCount > 0,
                comment.replyContinuationToken != nil {
-                CommentThreadSpine(
-                    x: commentLeadingInset + treeFirstRailX,
-                    startY: CommentRow.topLevelVerticalPadding
-                        + CommentRow.avatarSize(isReply: false) + 3
-                )
+                ZStack(alignment: .topLeading) {
+                    CommentThreadSpine(
+                        x: commentLeadingInset + treeFirstRailX,
+                        startY: CommentRow.topLevelVerticalPadding
+                            + CommentRow.avatarSize(isReply: false) + 3
+                    )
+                    topLevelBranchTapTarget(comment)
+                }
             }
         }
 
@@ -349,11 +355,22 @@ struct CommentsSection: View {
         // HStack sizes from the comment; the overlay then paints rails into that concrete frame,
         // which keeps the guide's height equal to the row it belongs to.
         return HStack(alignment: .top, spacing: 0) {
-            Color.clear.frame(width: indent)
+            // The gutter beside a reply is empty except for rails, so it doubles as the tap
+            // target for that reply's own branch. Folding a branch hides only its descendants;
+            // the comment itself and its siblings stay where they are.
+            replyBranchTapTarget(node)
+                .frame(width: indent)
             CommentRow(
                 comment: node.comment,
                 isReply: true,
                 horizontalPadding: 0,
+                repliesTitle: node.hiddenReplyCount > 0
+                    ? String(localized: "View \(node.hiddenReplyCount) replies")
+                    : nil,
+                repliesExpanded: false,
+                onToggleReplies: node.hiddenReplyCount > 0
+                    ? { setBranch(node, collapsed: false) }
+                    : nil,
                 onSeek: { player.seek(to: $0) },
                 onOpenAuthor: authorAction(for: node.comment)
             )
@@ -465,6 +482,63 @@ struct CommentsSection: View {
         }
     }
 
+    /// Collapse or restore one reply's branch. Only descendants are affected, so a collapsed
+    /// branch leaves the comment itself and its siblings untouched.
+    private func setBranch(_ node: PresentedReply, collapsed: Bool) {
+        withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+            if collapsed {
+                _ = collapsedReplyIDs.insert(node.comment.id)
+            } else {
+                _ = collapsedReplyIDs.remove(node.comment.id)
+            }
+        }
+    }
+
+    /// Empty gutter beside a reply, made tappable only when the reply actually owns a branch.
+    /// Tapping the tree next to a comment folds the replies that hang from it; the row itself
+    /// then shows a `View N replies` control so the branch can be reopened.
+    @ViewBuilder
+    private func replyBranchTapTarget(_ node: PresentedReply) -> some View {
+        if node.hasChildren || node.hiddenReplyCount > 0 {
+            Button {
+                setBranch(node, collapsed: node.hiddenReplyCount == 0)
+            } label: {
+                Color.clear
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                node.hiddenReplyCount > 0
+                    ? Text("View \(node.hiddenReplyCount) replies")
+                    : Text("Hide replies")
+            )
+        } else {
+            Color.clear
+        }
+    }
+
+    /// Tap target for the top-level thread's spine, kept below the avatar so the avatar button
+    /// still opens the author's channel.
+    private func topLevelBranchTapTarget(_ comment: Comment) -> some View {
+        GeometryReader { proxy in
+            let topInset = CommentRow.topLevelVerticalPadding
+                + CommentRow.avatarSize(isReply: false) + 3
+            Button {
+                toggleReplies(for: comment)
+            } label: {
+                Color.clear
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(
+                width: CommentRow.avatarSize(isReply: false),
+                height: max(proxy.size.height - topInset, 0)
+            )
+            .offset(x: commentLeadingInset, y: topInset)
+            .accessibilityLabel("Hide replies")
+        }
+    }
+
     private struct PresentedReply: Identifiable {
         let comment: Comment
         /// Clamped visual depth; the guide draws this many vertical columns.
@@ -475,6 +549,8 @@ struct CommentsSection: View {
         let parentBarContinues: Bool
         /// Whether this reply owns visible children, which need a spine under its avatar.
         let hasChildren: Bool
+        /// Descendants hidden by a folded branch. `0` means the branch is open or has none.
+        let hiddenReplyCount: Int
         var id: String { comment.id }
     }
 
@@ -500,6 +576,13 @@ struct CommentsSection: View {
             latestCommentIDByAuthor[normalizedAuthor(reply.authorName)] = reply.id
         }
 
+        /// Every reply below `id`, used for the `View N replies` label on a folded branch.
+        func descendantCount(of id: String) -> Int {
+            (children[id] ?? []).reduce(0) { total, child in
+                total + 1 + descendantCount(of: child.id)
+            }
+        }
+
         var ordered: [PresentedReply] = []
         /// `ancestorContinues` describes the rails above the rows in this group and has
         /// `clampedDepth - 1` entries: the rail a row connects to is drawn by the row itself.
@@ -515,7 +598,12 @@ struct CommentsSection: View {
                 // first-level reply keeps its rail running down into that row.
                 let continuesToControl = connectsToContinuation && depth == 1
                 let hasFollowingSibling = !isLastSibling || continuesToControl
-                let hasChildren = !(children[reply.id] ?? []).isEmpty
+                let hasStoredChildren = !(children[reply.id] ?? []).isEmpty
+                // A folded branch keeps its own row but not its descendants, so it no longer
+                // needs the spine that would carry them.
+                let isCollapsed = collapsedReplyIDs.contains(reply.id)
+                let hasVisibleChildren = hasStoredChildren && !isCollapsed
+                let hiddenReplyCount = isCollapsed ? descendantCount(of: reply.id) : 0
                 ordered.append(
                     PresentedReply(
                         comment: reply,
@@ -524,10 +612,13 @@ struct CommentsSection: View {
                         // A later sibling needs this rail, so it keeps running past the elbow.
                         // Clamped replies share the parent's column with their own children,
                         // which is why their rail also continues into them.
-                        parentBarContinues: hasFollowingSibling || (isClamped && hasChildren),
-                        hasChildren: hasChildren
+                        parentBarContinues: hasFollowingSibling
+                            || (isClamped && hasVisibleChildren),
+                        hasChildren: hasVisibleChildren,
+                        hiddenReplyCount: hiddenReplyCount
                     )
                 )
+                guard !isCollapsed else { continue }
                 // Deeper rows stop adding columns once the cap is reached.
                 let childAncestors = isClamped
                     ? ancestorContinues
