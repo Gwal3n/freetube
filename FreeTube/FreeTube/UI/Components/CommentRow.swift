@@ -18,9 +18,6 @@ struct CommentRow: View {
     var isReply = false
     /// Zero when the row sits beside a `CommentTreeGuide` rail so the avatar clears the indent.
     var horizontalPadding: CGFloat = 16
-    /// Extra leading space before the row's content. The comment tree uses it to keep the
-    /// hidden-photo text clear of the rail column that would otherwise run through it.
-    var leadingGutter: CGFloat = 0
     var repliesTitle: String? = nil
     var repliesExpanded = false
     var onToggleReplies: (() -> Void)? = nil
@@ -101,7 +98,6 @@ struct CommentRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
             }
-            .padding(.leading, leadingGutter)
         }
         .padding(.horizontal, horizontalPadding)
         // Top-level threads get a consistent gap between them; replies stay tight under their parent.

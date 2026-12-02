@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// A single vertical rail that carries a thread's spine from a top-level comment into its reply
-/// block.
+/// A single vertical rail that carries a thread's spine past a row that owns replies.
 ///
-/// Reply rows draw their own subtree spines inside `CommentTreeGuide`, so this view only bridges
-/// the top-level row: from below its avatar to its first reply. The rail is drawn from a concrete
-/// row height (`GeometryReader`), so it cannot be laid out at zero height, and its butt cap meets
-/// the child row's rail exactly instead of overlapping it.
+/// Used twice: from below a top-level comment's avatar into its reply block, and from below a
+/// reply's avatar down to its children. The rail is drawn from a concrete row height
+/// (`GeometryReader`), so it cannot be laid out at zero height, and its butt cap meets the child
+/// row's rail exactly instead of overlapping it.
 @available(iOS 17.0, *)
 struct CommentThreadSpine: View {
     /// Rail centre, measured from the view's leading edge.
