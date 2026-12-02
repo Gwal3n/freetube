@@ -14,6 +14,9 @@ struct CommentsSection: View {
     /// Replies whose own branch is folded away. Tapping the rail beside a reply toggles this,
     /// which hides only that comment's descendants and leaves its siblings in place.
     @State private var collapsedReplyIDs: Set<String> = []
+    /// Comment whose branch rail is under the finger. The whole branch brightens while pressed,
+    /// so a tap shows exactly which subtree it is about to fold.
+    @State private var pressedBranchOwnerID: String?
     @State private var isHeadingPinned = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerStateManager.self) private var player
@@ -315,7 +318,8 @@ struct CommentsSection: View {
                     CommentThreadSpine(
                         x: commentLeadingInset + treeFirstRailX,
                         startY: CommentRow.topLevelVerticalPadding
-                            + CommentRow.avatarSize(isReply: false) + 3
+                            + CommentRow.avatarSize(isReply: false) + 3,
+                        highlighted: pressedBranchOwnerID == comment.id
                     )
                     topLevelBranchTapTarget(comment)
                 }
@@ -387,6 +391,9 @@ struct CommentsSection: View {
         let indent = treeIndent(node.depth)
         let avatarSize = CommentRow.avatarSize(isReply: true)
         let avatarBottom = CommentRow.replyVerticalPadding + avatarSize
+        let highlightedColumn = pressedBranchOwnerID.flatMap {
+            node.railOwnerIDs.firstIndex(of: $0)
+        }
         // HStack sizes from the comment; the overlay then paints rails into that concrete frame,
         // which keeps the guide's height equal to the row it belongs to.
         return HStack(alignment: .top, spacing: 0) {
@@ -415,7 +422,8 @@ struct CommentsSection: View {
                     // circle's centre, which sits a little lower.
                     avatarCenterY: showsCommentAuthorPhotos
                         ? replyAvatarCenterY
-                        : replyAuthorLineCenterY
+                        : replyAuthorLineCenterY,
+                    highlightedColumn: highlightedColumn
                 )
 
                 branchTapTarget(
@@ -439,7 +447,12 @@ struct CommentsSection: View {
                                 )
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(BranchRailButtonStyle())
+                        .buttonStyle(
+                            BranchRailButtonStyle(
+                                ownerID: node.comment.id,
+                                pressedOwnerID: $pressedBranchOwnerID
+                            )
+                        )
                         .offset(x: indent, y: avatarBottom)
                         .accessibilityLabel(node.isCollapsed ? "View replies" : "Hide replies")
                     }
@@ -450,7 +463,8 @@ struct CommentsSection: View {
                     // avatar's own column.
                     CommentThreadSpine(
                         x: indent + avatarSize / 2,
-                        startY: avatarBottom + 2
+                        startY: avatarBottom + 2,
+                        highlighted: pressedBranchOwnerID == node.comment.id
                     )
                 }
             }
@@ -462,6 +476,9 @@ struct CommentsSection: View {
     /// child indent so the parent rail ends in an elbow, exactly like a real reply row would.
     private func collapsedBranchRow(_ branch: CollapsedBranch, threadParent: Comment) -> some View {
         let labelIndent = collapsedLabelIndent(depth: branch.depth)
+        let highlightedColumn = pressedBranchOwnerID.flatMap {
+            branch.railOwnerIDs.firstIndex(of: $0)
+        }
         let rowVerticalPadding: CGFloat = 8
         return HStack(alignment: .top, spacing: 0) {
             Color.clear.frame(width: labelIndent)
@@ -491,7 +508,8 @@ struct CommentsSection: View {
                         step: treeStep,
                         firstRailX: treeFirstRailX,
                         indentWidth: labelIndent,
-                        avatarCenterY: proxy.size.height / 2
+                        avatarCenterY: proxy.size.height / 2,
+                        highlightedColumn: highlightedColumn
                     )
                 }
 
@@ -511,6 +529,7 @@ struct CommentsSection: View {
     private func replyContinuationRow(comment: Comment, isLoading: Bool) -> some View {
         let indent = treeIndent(1)
         let rowVerticalPadding: CGFloat = 8
+        let highlightedColumn: Int? = pressedBranchOwnerID == comment.id ? 0 : nil
         return HStack(alignment: .top, spacing: 0) {
             Color.clear.frame(width: indent)
             Group {
@@ -545,7 +564,8 @@ struct CommentsSection: View {
                     step: treeStep,
                     firstRailX: treeFirstRailX,
                     indentWidth: indent,
-                    avatarCenterY: rowVerticalPadding + CommentRow.authorLineHeight / 2
+                    avatarCenterY: rowVerticalPadding + CommentRow.authorLineHeight / 2,
+                    highlightedColumn: highlightedColumn
                 )
 
                 branchTapTarget(
@@ -579,6 +599,7 @@ struct CommentsSection: View {
     }
 
     private func toggleReplies(for comment: Comment) {
+        pressedBranchOwnerID = nil
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
             if expandedReplyCommentIDs.contains(comment.id) {
                 _ = expandedReplyCommentIDs.remove(comment.id)
@@ -592,6 +613,7 @@ struct CommentsSection: View {
     /// Collapse or restore one reply's branch. Only descendants are affected, so a collapsed
     /// branch leaves the comment itself and its siblings untouched.
     private func setBranch(_ commentID: String, collapsed: Bool) {
+        pressedBranchOwnerID = nil
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
             if collapsed {
                 _ = collapsedReplyIDs.insert(commentID)
@@ -606,6 +628,7 @@ struct CommentsSection: View {
     /// rather than the row it happens to be drawn beside. Column zero is the thread's top-level
     /// comment, which keeps using the thread's existing expand/collapse control.
     private func tapBranch(ownerID: String, threadParent: Comment) {
+        pressedBranchOwnerID = nil
         if ownerID == threadParent.id {
             toggleReplies(for: threadParent)
         } else {
@@ -633,7 +656,12 @@ struct CommentsSection: View {
                                 .frame(width: treeStep, height: proxy.size.height)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(BranchRailButtonStyle())
+                        .buttonStyle(
+                            BranchRailButtonStyle(
+                                ownerID: ownerID,
+                                pressedOwnerID: $pressedBranchOwnerID
+                            )
+                        )
                         .accessibilityLabel(
                             collapsedReplyIDs.contains(ownerID)
                                 ? Text("View replies")
@@ -659,7 +687,12 @@ struct CommentsSection: View {
                 Color.clear
                     .contentShape(Rectangle())
             }
-            .buttonStyle(BranchRailButtonStyle())
+            .buttonStyle(
+                BranchRailButtonStyle(
+                    ownerID: comment.id,
+                    pressedOwnerID: $pressedBranchOwnerID
+                )
+            )
             .frame(
                 width: CommentRow.avatarSize(isReply: false),
                 height: max(proxy.size.height - topInset, 0)
@@ -669,29 +702,22 @@ struct CommentsSection: View {
         }
     }
 
-    /// Touch acknowledgement for the invisible rail columns in a reply's gutter. The band sits
-    /// over the 1 pt rail under the finger, so a tap shows which branch is about to fold before
-    /// the subtree collapses, and the fade on release softens the layout change that follows.
+    /// Reports which rail is under the finger so the guide can brighten that whole branch while
+    /// it is pressed. The button itself stays invisible: the acknowledgement is the rail's own
+    /// colour, which keeps the gutter clean instead of painting a block over it.
     private struct BranchRailButtonStyle: ButtonStyle {
-        /// Narrower than the `treeStep`-wide tap slice, so neighbouring columns keep a gap and
-        /// the highlight reads as the rail brightening rather than a block of the gutter.
-        private let bandWidth: CGFloat = 14
-
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        let ownerID: String
+        @Binding var pressedOwnerID: String?
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .overlay {
-                    Capsule(style: .continuous)
-                        .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : 0))
-                        .frame(width: bandWidth)
-                        .padding(.vertical, 1)
-                        .allowsHitTesting(false)
+                .onChange(of: configuration.isPressed) { _, isPressed in
+                    if isPressed {
+                        pressedOwnerID = ownerID
+                    } else if pressedOwnerID == ownerID {
+                        pressedOwnerID = nil
+                    }
                 }
-                .animation(
-                    reduceMotion ? nil : .easeOut(duration: 0.12),
-                    value: configuration.isPressed
-                )
         }
     }
 

@@ -13,12 +13,15 @@ struct CommentThreadSpine: View {
     /// Distance from the top of the view to where the rail becomes visible, placing it just under
     /// the parent avatar instead of through it.
     let startY: CGFloat
+    /// The branch this spine belongs to is under the finger, so the rail takes the guide's
+    /// highlight colour while it is pressed.
+    var highlighted: Bool = false
 
     var body: some View {
         GeometryReader { proxy in
             CommentThreadSpineShape(x: x, startY: startY)
                 .stroke(
-                    CommentTreeGuide.lineColor,
+                    highlighted ? CommentTreeGuide.highlightedLineColor : CommentTreeGuide.lineColor,
                     style: StrokeStyle(lineWidth: CommentTreeGuide.lineWidth, lineCap: .butt)
                 )
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
