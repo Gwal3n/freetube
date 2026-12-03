@@ -56,6 +56,17 @@ struct CommentsSection: View {
         treeFirstRailX + CGFloat(depth) * treeStep - CommentRow.avatarSize(isReply: true) / 2
     }
 
+    /// Which rail columns this row actually draws, in column order. Ancestor columns exist only
+    /// while their branch is open, so a column whose branch already closed must not keep a live
+    /// tap target over empty gutter.
+    private func drawnRailColumns(depth: Int, ancestorContinues: [Bool]) -> [Bool] {
+        let parentColumn = max(depth, 1) - 1
+        return (0...parentColumn).map { column in
+            column == parentColumn
+                || (ancestorContinues.indices.contains(column) && ancestorContinues[column])
+        }
+    }
+
     /// Leading edge of a folded branch's `View replies` control. With avatars shown it lines up
     /// with the parent's text, as in the reference; with photos hidden that column sits left of
     /// the parent rail, so the child indent is used instead. Clamped branches always use the
@@ -410,6 +421,7 @@ struct CommentsSection: View {
             ZStack(alignment: .topLeading) {
                 CommentTreeGuide(
                     depth: node.depth,
+                    ancestorContinues: node.ancestorContinues,
                     parentBarContinues: node.parentBarContinues,
                     step: treeStep,
                     firstRailX: treeFirstRailX,
@@ -424,6 +436,10 @@ struct CommentsSection: View {
 
                 branchTapTarget(
                     owners: node.railOwnerIDs,
+                    activeColumns: drawnRailColumns(
+                        depth: node.depth,
+                        ancestorContinues: node.ancestorContinues
+                    ),
                     threadParent: threadParent
                 )
                 .frame(width: indent)
@@ -498,6 +514,7 @@ struct CommentsSection: View {
                 GeometryReader { proxy in
                     CommentTreeGuide(
                         depth: branch.railOwnerIDs.count,
+                        ancestorContinues: branch.ancestorContinues,
                         parentBarContinues: branch.railContinues,
                         step: treeStep,
                         firstRailX: treeFirstRailX,
@@ -509,6 +526,10 @@ struct CommentsSection: View {
 
                 branchTapTarget(
                     owners: branch.railOwnerIDs,
+                    activeColumns: drawnRailColumns(
+                        depth: branch.railOwnerIDs.count,
+                        ancestorContinues: branch.ancestorContinues
+                    ),
                     threadParent: threadParent
                 )
                 .frame(width: labelIndent)
@@ -553,6 +574,7 @@ struct CommentsSection: View {
             ZStack(alignment: .topLeading) {
                 CommentTreeGuide(
                     depth: 1,
+                    ancestorContinues: [],
                     parentBarContinues: false,
                     step: treeStep,
                     firstRailX: treeFirstRailX,
@@ -563,6 +585,7 @@ struct CommentsSection: View {
 
                 branchTapTarget(
                     owners: [comment.id],
+                    activeColumns: [true],
                     threadParent: comment
                 )
                 .frame(width: indent)
@@ -628,37 +651,44 @@ struct CommentsSection: View {
         }
     }
 
-    /// One tap slice per rail column, each one `treeStep` wide and centred on its rail. Every
-    /// column in `owners` is drawn in this row, so each one is live. The gutter is otherwise
-    /// empty, so this never steals taps from comment content.
+    /// One tap slice per rail column, each one `treeStep` wide and centred on its rail. Slices for
+    /// columns this row does not draw stay in the layout but are inert, so the gutter never folds
+    /// a branch whose rail has already ended. The gutter is otherwise empty, so this never steals
+    /// taps from comment content.
     private func branchTapTarget(
         owners: [String],
+        activeColumns: [Bool],
         threadParent: Comment
     ) -> some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
                 Color.clear.frame(width: treeFirstRailX - treeStep / 2)
                 ForEach(Array(owners.enumerated()), id: \.offset) { index, ownerID in
-                    Button {
-                        tapBranch(ownerID: ownerID, threadParent: threadParent)
-                    } label: {
+                    if activeColumns.indices.contains(index), activeColumns[index] {
+                        Button {
+                            tapBranch(ownerID: ownerID, threadParent: threadParent)
+                        } label: {
+                            Color.clear
+                                .frame(width: treeStep, height: proxy.size.height)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(
+                            BranchRailButtonStyle(
+                                ownerID: ownerID,
+                                column: index,
+                                threadID: threadParent.id,
+                                pressedRail: $pressedRail
+                            )
+                        )
+                        .accessibilityLabel(
+                            collapsedReplyIDs.contains(ownerID)
+                                ? Text("View replies")
+                                : Text("Collapse branch")
+                        )
+                    } else {
                         Color.clear
                             .frame(width: treeStep, height: proxy.size.height)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(
-                        BranchRailButtonStyle(
-                            ownerID: ownerID,
-                            column: index,
-                            threadID: threadParent.id,
-                            pressedRail: $pressedRail
-                        )
-                    )
-                    .accessibilityLabel(
-                        collapsedReplyIDs.contains(ownerID)
-                            ? Text("View replies")
-                            : Text("Collapse branch")
-                    )
                 }
             }
         }
@@ -720,9 +750,9 @@ struct CommentsSection: View {
     }
 
     /// The rail under the finger: which comment owns the tapped column, which column it is, and
-    /// which thread the row belongs to. A clamped column is shared by every comment folded onto
-    /// it, so the owner alone cannot identify the branch; pairing it with the column lets every
-    /// row in that subtree highlight the exact rail it will fold.
+    /// which thread the row belongs to. A clamped column belongs to the first ancestor at the cap,
+    /// so the owner is stable along the whole line and the column tells the guide which of that
+    /// owner's rails to brighten.
     private struct PressedRail: Equatable {
         let ownerID: String
         let column: Int
@@ -733,6 +763,8 @@ struct CommentsSection: View {
         let comment: Comment
         /// Clamped visual depth; the guide draws this many vertical columns.
         let depth: Int
+        /// Continuation flags for the ancestor rails, columns `0 ..< depth - 1`.
+        let ancestorContinues: [Bool]
         /// Whether the parent rail continues below this row to another row that still draws the
         /// same column (a sibling, a descendant, or a clamped ancestor's sibling).
         var parentBarContinues: Bool
@@ -753,6 +785,8 @@ struct CommentsSection: View {
         let comment: Comment
         /// Visual depth of the comment whose children are folded away.
         let depth: Int
+        /// Continuation flags for the ancestor rails, columns `0 ..< depth - 1`.
+        let ancestorContinues: [Bool]
         /// Comment IDs owning the rail columns in this row's gutter, in column order.
         let railOwnerIDs: [String]
         /// Whether the folded row's rail continues below it to a later row in the same column.
@@ -809,17 +843,20 @@ struct CommentsSection: View {
         }
 
         var ordered: [ReplyTreeItem] = []
-        // Only the thread that owns the pressed rail draws its highlight. The subtree is tracked
-        // by identity while the tree is built, because a clamped column is shared by several
-        // comments and matching on the owner inside `railOwnerIDs` skips the middle of the line.
+        // Only the thread that owns the pressed rail draws its highlight. Every row inside the
+        // pressed owner's subtree carries the pressed column, so the rail lights up as one line
+        // from the owner's first child down to the end of the branch.
         let pressed = pressedRail?.threadID == rootID ? pressedRail : nil
         // `railOwners` names the comment that owns each rail column in this group, so a tap on a
         // rail folds that comment's branch instead of the row's own children.
+        // `ancestorContinues` is inherited from the parent group and gains one entry per nesting
+        // level: each entry says whether that ancestor still has a later direct child.
         // `parentInPressedSubtree` is true when `parentID` is the pressed owner or one of its
         // descendants, which is what makes the whole pressed column light up.
         func appendChildren(
             of parentID: String,
             depth: Int,
+            ancestorContinues: [Bool],
             railOwners: [String],
             parentInPressedSubtree: Bool
         ) {
@@ -829,36 +866,51 @@ struct CommentsSection: View {
             let isClamped = depth >= maxVisualDepth
             let rowInPressedSubtree = parentInPressedSubtree || parentID == pressed?.ownerID
 
-            for reply in kids {
+            for (index, reply) in kids.enumerated() {
+                let isLastSibling = index == kids.count - 1
+                // The trailing `Load more replies` row belongs to the first level, so the last
+                // first-level reply keeps its rail running down into that row.
+                let continuesToControl = connectsToContinuation && depth == 1
+                let hasFollowingSibling = !isLastSibling || continuesToControl
                 let hasStoredChildren = !(children[reply.id] ?? []).isEmpty
                 // A folded branch keeps its own row but not its descendants.
                 let isCollapsed = collapsedReplyIDs.contains(reply.id)
 
                 // Column owners for this row: the parent's columns plus the parent itself. A
-                // clamped row reuses its parent's column, so its deepest ancestor is replaced by
-                // the direct parent instead of growing a fourth rail.
+                // clamped row reuses the parent's column, so the column is owned by the first
+                // ancestor that reached the cap, not by whichever comment happens to sit one
+                // level above the row. Keeping that owner stable is what makes tapping any point
+                // on the rail fold (and highlight) the same whole branch.
                 let owners: [String]
                 if isClamped {
-                    owners = Array(railOwners.prefix(maxVisualDepth - 1)) + [parentID]
+                    owners = Array((railOwners + [parentID]).prefix(maxVisualDepth))
                 } else {
                     owners = railOwners + [parentID]
                 }
+
+                // A non-clamped parent rail ends at this row's elbow unless another child of the
+                // same parent follows. A clamped row is corrected below from the row order.
+                let rowHighlightsPressedColumn = rowInPressedSubtree || reply.id == pressed?.ownerID
 
                 ordered.append(
                     .reply(
                         PresentedReply(
                             comment: reply,
                             depth: clampedDepth,
-                            // Filled in below, once the row that follows is known.
-                            parentBarContinues: false,
+                            ancestorContinues: ancestorContinues,
+                            parentBarContinues: hasFollowingSibling,
                             hasChildren: hasStoredChildren,
                             isCollapsed: isCollapsed,
                             railOwnerIDs: owners,
-                            highlightedColumn: rowInPressedSubtree ? pressed?.column : nil
+                            highlightedColumn: rowHighlightsPressedColumn ? pressed?.column : nil
                         )
                     )
                 )
 
+                // Deeper rows stop adding columns once the cap is reached.
+                let childAncestors = isClamped
+                    ? ancestorContinues
+                    : ancestorContinues + [hasFollowingSibling]
                 let childParentInPressedSubtree = rowInPressedSubtree || reply.id == pressed?.ownerID
 
                 guard !isCollapsed else {
@@ -866,7 +918,7 @@ struct CommentsSection: View {
                     // child columns so the parent rail still ends in an elbow.
                     let childOwners: [String]
                     if isClamped {
-                        childOwners = Array(owners.prefix(maxVisualDepth - 1)) + [reply.id]
+                        childOwners = Array((owners + [reply.id]).prefix(maxVisualDepth))
                     } else {
                         childOwners = owners + [reply.id]
                     }
@@ -875,6 +927,7 @@ struct CommentsSection: View {
                             CollapsedBranch(
                                 comment: reply,
                                 depth: clampedDepth,
+                                ancestorContinues: childAncestors,
                                 railOwnerIDs: childOwners,
                                 railContinues: false,
                                 highlightedColumn: childParentInPressedSubtree
@@ -889,6 +942,7 @@ struct CommentsSection: View {
                 appendChildren(
                     of: reply.id,
                     depth: depth + 1,
+                    ancestorContinues: childAncestors,
                     railOwners: owners,
                     parentInPressedSubtree: childParentInPressedSubtree
                 )
@@ -897,29 +951,33 @@ struct CommentsSection: View {
         appendChildren(
             of: rootID,
             depth: 1,
+            ancestorContinues: [],
             railOwners: [],
             parentInPressedSubtree: false
         )
 
-        // A rail has to reach the next row that still draws its column. Every row draws all the
-        // columns to the left of its parent rail plus the parent rail itself, so this row's
-        // parent column is needed by the next row exactly when that row's parent column is at
-        // least this deep. Deriving continuity from the emitted order is what keeps a clamped
-        // chain unbroken: the sibling that continues the shared column can belong to an ancestor
-        // several levels up, which per-branch flags repeatedly missed and left a hole at the
-        // third indent.
+        // A clamped row shares its parent column with its children and with its deeper clamped
+        // relatives, so its rail has to reach whichever row still draws that column next. The
+        // sibling that continues it can belong to an ancestor several levels up, which
+        // per-branch flags kept missing and left a hole at the third indent. Deriving it from the
+        // emitted order is gap-free: a row draws every column left of its parent rail plus that
+        // rail, so the next row needs the column exactly when its own parent column is at least
+        // this deep.
         for index in ordered.indices {
             let parentColumn = ordered[index].parentColumn
             let nextParentColumn = index + 1 < ordered.count
                 ? ordered[index + 1].parentColumn
                 : (connectsToContinuation ? 0 : -1)
-            let continues = nextParentColumn >= parentColumn
             switch ordered[index] {
             case .reply(var reply):
-                reply.parentBarContinues = continues
+                // Only clamped rows need the lookahead. A non-clamped row's parent rail must not
+                // run into its own children, which is exactly what the lookahead would do.
+                if reply.depth >= maxVisualDepth {
+                    reply.parentBarContinues = nextParentColumn >= parentColumn
+                }
                 ordered[index] = .reply(reply)
             case .collapsedBranch(var branch):
-                branch.railContinues = continues
+                branch.railContinues = nextParentColumn >= parentColumn
                 ordered[index] = .collapsedBranch(branch)
             }
         }
