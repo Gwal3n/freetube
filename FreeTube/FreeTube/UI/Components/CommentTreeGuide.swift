@@ -24,10 +24,8 @@ struct CommentTreeGuide: View {
 
     /// Visual depth of the row (1 = a direct reply).
     let depth: Int
-    /// Continuation flags for the ancestor rails, columns `0 ..< depth - 1`. A `false` column is
-    /// a completed subtree above this row, so its rail must not run through the row.
-    let ancestorContinues: [Bool]
-    /// Whether the parent rail runs past this row to a later sibling (or a clamped child).
+    /// Whether the parent rail runs past this row to a later row that still draws the same
+    /// column.
     let parentBarContinues: Bool
     /// Horizontal distance between adjacent rails.
     let step: CGFloat
@@ -54,7 +52,6 @@ struct CommentTreeGuide: View {
             ZStack(alignment: .topLeading) {
                 CommentTreeGuideShape(
                     depth: depth,
-                    ancestorContinues: ancestorContinues,
                     parentBarContinues: parentBarContinues,
                     step: step,
                     firstRailX: firstRailX,
@@ -76,7 +73,6 @@ struct CommentTreeGuide: View {
                     CommentTreeColumnShape(
                         column: highlightedColumn,
                         depth: depth,
-                        ancestorContinues: ancestorContinues,
                         parentBarContinues: parentBarContinues,
                         step: step,
                         firstRailX: firstRailX,
@@ -101,7 +97,6 @@ struct CommentTreeGuide: View {
 @available(iOS 17.0, *)
 private struct CommentTreeGuideShape: Shape {
     let depth: Int
-    let ancestorContinues: [Bool]
     let parentBarContinues: Bool
     let step: CGFloat
     let firstRailX: CGFloat
@@ -115,15 +110,19 @@ private struct CommentTreeGuideShape: Shape {
         let height = rect.height
         guard height > 0.5 else { return path }
 
+        let parentColumn = max(depth, 1) - 1
+
         // Ancestor rails: this row lives inside each open subtree, so they pass straight through
-        // the full row height and meet the rails of the rows above and below with no seam.
-        for (column, continues) in ancestorContinues.enumerated() where continues {
+        // the full row height and meet the rails of the rows above and below with no seam. A
+        // column stays open for as long as rows at a deeper indent follow, which the row order
+        // guarantees for every column left of the parent rail.
+        for column in 0..<parentColumn {
             let x = firstRailX + CGFloat(column) * step
             path.move(to: CGPoint(x: x, y: 0))
             path.addLine(to: CGPoint(x: x, y: height))
         }
 
-        let parentX = firstRailX + CGFloat(max(depth, 1) - 1) * step
+        let parentX = firstRailX + CGFloat(parentColumn) * step
 
         // Parent rail: drop from above, sweep right, and stop just short of the avatar. The rail
         // and the elbow are one subpath, because the curve's initial tangent is vertical: the
@@ -173,7 +172,6 @@ private struct CommentTreeGuideShape: Shape {
 private struct CommentTreeColumnShape: Shape {
     let column: Int
     let depth: Int
-    let ancestorContinues: [Bool]
     let parentBarContinues: Bool
     let step: CGFloat
     let firstRailX: CGFloat
@@ -189,11 +187,8 @@ private struct CommentTreeColumnShape: Shape {
 
         let parentColumn = max(depth, 1) - 1
 
-        // An ancestor column is a straight rail through the whole row. A column whose subtree
-        // already ended above this row draws nothing, matching the base guide.
+        // An ancestor column is a straight rail through the whole row.
         if column < parentColumn {
-            guard ancestorContinues.indices.contains(column),
-                  ancestorContinues[column] else { return path }
             let x = firstRailX + CGFloat(column) * step
             path.move(to: CGPoint(x: x, y: 0))
             path.addLine(to: CGPoint(x: x, y: height))
