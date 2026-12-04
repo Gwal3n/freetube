@@ -386,6 +386,7 @@ struct FullScreenPlayer: View {
                         panelScrollOffset = 0
                         player.playerPanelAtTop = true
                     }
+                    panelScroller.resetAnchors()
                     if let videoID = player.currentVideo?.id {
                         detailsModel.reset(for: videoID)
                     }

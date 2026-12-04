@@ -21,9 +21,6 @@ struct CommentsSection: View {
     /// Height of the sticky comments heading, so a collapsed branch can scroll to sit just
     /// below it instead of disappearing underneath.
     @State private var pinnedHeaderHeight: CGFloat = 44
-    /// Each row's top in the panel's content space. A reference type keeps these measurements
-    /// from re-rendering the tree every time a row settles into its final position.
-    @State private var rowAnchors = CommentRowAnchorStore()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerStateManager.self) private var player
     @Environment(\.playerPanelScroller) private var panelScroller
@@ -211,7 +208,7 @@ struct CommentsSection: View {
                             CommentScrollTarget(
                                 scrollID: threadScrollID(comment.id),
                                 onContentYChange: { y in
-                                    rowAnchors.set(y, for: threadScrollID(comment.id))
+                                    panelScroller?.setAnchor(y, for: threadScrollID(comment.id))
                                 }
                             )
                         )
@@ -518,7 +515,7 @@ struct CommentsSection: View {
             CommentScrollTarget(
                 scrollID: replyScrollID(node.comment.id),
                 onContentYChange: { y in
-                    rowAnchors.set(y, for: replyScrollID(node.comment.id))
+                    panelScroller?.setAnchor(y, for: replyScrollID(node.comment.id))
                 }
             )
         )
@@ -1100,8 +1097,7 @@ struct CommentsSection: View {
     /// keeps that row where they expect it.
     private func scrollToCollapsedRow(_ id: String) {
         let clearance = pinCommentsHeading ? pinnedHeaderHeight : 0
-        if let y = rowAnchors.position(for: id),
-           panelScroller?.scrollToContentY(y, clearance: clearance) == true {
+        if panelScroller?.scrollToAnchor(id, clearance: clearance) == true {
             return
         }
         // iOS 17 has no way to set an arbitrary scroll offset. Fall back to the row's named
@@ -1127,20 +1123,6 @@ private struct CommentScrollTarget: ViewModifier {
                 onContentYChange(y)
             }
             .id(scrollID)
-    }
-}
-
-/// Row positions measured in the panel's content space. Only the row being folded is read, and
-/// the store never publishes changes, so measuring the tree costs no view invalidation.
-private final class CommentRowAnchorStore {
-    private var positions: [String: CGFloat] = [:]
-
-    func set(_ y: CGFloat, for id: String) {
-        positions[id] = y
-    }
-
-    func position(for id: String) -> CGFloat? {
-        positions[id]
     }
 }
 
