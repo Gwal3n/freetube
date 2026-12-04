@@ -1,7 +1,10 @@
 import SwiftUI
 import Kingfisher
 
-/// Compact native bottom sheet with channel identity and optional latest/about info.
+/// Content-sized card for a channel met in the comments: who it is, how big, how old, what it
+/// last published and a couple of lines of about — enough to place a name without opening the
+/// channel page and losing the thread being read. The identity row is the only way out to the
+/// channel itself.
 @available(iOS 17.0, *)
 struct ChannelPreviewSheet: View {
     let request: ChannelPreviewRequest
@@ -9,91 +12,67 @@ struct ChannelPreviewSheet: View {
     @Environment(PlayerStateManager.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var metadata = ChannelPreviewMetadataStore.shared
-    @State private var subscriptions = LocalSubscriptionStore.shared
-    @State private var fittedHeight: CGFloat = 160
+    /// Height of the card's content. The card is fitted to exactly this, so it is also the
+    /// whole card and never has to account for the strip a sheet keeps for the home indicator.
+    @State private var contentHeight: CGFloat = 0
+
+    /// Opening height, and the floor for a channel with little to show. Starting here rather
+    /// than at a typical full card means the sheet only ever grows once the rest arrives — a
+    /// card that opens tall and then collapses reads as a glitch — and a sparse channel keeps a
+    /// card with the identity block centred in it instead of a sliver.
+    private static let minimumHeight: CGFloat = 120
+    private static let avatarSize: CGFloat = 52
 
     private var seed: Channel { request.seedChannel }
 
-    private var details: Channel {
-        let enriched = metadata.enriched(seed)
-        return enriched.withSubscribed(subscriptions.contains(enriched.id))
-    }
+    private var details: Channel { metadata.enriched(seed) }
+
+    private var pageInfo: ChannelPreviewPageInfo { metadata.pageInfo(for: request.id) }
+
+    private var cardHeight: CGFloat { max(contentHeight, Self.minimumHeight) }
 
     private var aboutText: String {
-        details.descriptionText?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        details.descriptionText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    private var pageInfo: ChannelPreviewPageInfo {
-        metadata.pageInfo(for: request.id)
-    }
-
-    private var showsLatest: Bool {
-        pageInfo.showsLatestTitle && !(pageInfo.latestTitle?.isEmpty ?? true)
-    }
-
-    private var showsAbout: Bool { !aboutText.isEmpty }
-
-    private var showsInfoGroup: Bool { showsLatest || showsAbout }
-
-    private var joinedYearLabel: String? { pageInfo.joinedYearLabel }
-
-    private var coreStatsParts: [String] {
-        var parts: [String] = []
-        if let count = details.subscriberCount {
-            parts.append(subscriberCountLabel(count))
-        }
-        if let count = details.videoCount {
-            parts.append(videoCountLabel(count))
-        }
-        if details.isSubscribed {
-            parts.append(String(localized: "Subscribed"))
-        }
-        return parts
-    }
-
-    private var statsPartsIncludingJoin: [String] {
-        var parts = coreStatsParts
-        if let joinedYearLabel {
-            // Keep join before Subscribed when both are present.
-            if details.isSubscribed, let subscribed = parts.last {
-                parts.removeLast()
-                parts.append(joinedYearLabel)
-                parts.append(subscribed)
-            } else {
-                parts.append(joinedYearLabel)
-            }
-        }
-        return parts
+    /// The latest upload only earns a row while it is still recent; an old title says nothing
+    /// about a channel that a reader looking up a commenter would care about.
+    private var latestTitle: String? {
+        guard pageInfo.showsLatestTitle,
+              let title = pageInfo.latestTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else { return nil }
+        return title
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            identityGroup
-            if showsInfoGroup {
-                infoGroup
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            identityRow
+            infoBlock
         }
         .padding(.horizontal, 20)
-        // Clearance under the system drag indicator; keep the bottom tight to content.
-        .padding(.top, 14)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        // Clearance under the system drag indicator; the block is centred in the card below, so
+        // this and the bottom inset stay close enough to look deliberate.
+        .padding(.top, 18)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: ChannelPreviewHeightKey.self,
-                    value: proxy.size.height
-                )
-            }
+        // Measured here, before the card is claimed below, so the detent follows the content
+        // and not the space the content was given.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            // Round up: a fractional detent shaves the last line by a sliver.
+            let fitted = height.rounded(.up)
+            guard fitted > 1, abs(fitted - contentHeight) > 0.5 else { return }
+            contentHeight = fitted
         }
-        .onPreferenceChange(ChannelPreviewHeightKey.self) { height in
-            guard height > 1, abs(height - fittedHeight) > 0.5 else { return }
-            fittedHeight = height
-        }
-        // One content-height detent only — native chrome stays; the sheet does not resize to medium/large.
-        .presentationDetents([.height(max(fittedHeight, 1))])
+        // The card is exactly as tall as the block above, so it has to own the bottom strip the
+        // sheet otherwise reserves for the home indicator. Left to the system, that strip is
+        // taken out of a card that already ends above the indicator, and the leftover shows up
+        // as dead space under the last line with the text pinned to the grabber.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .presentationDetents([.height(cardHeight)])
         .presentationDragIndicator(.visible)
         .task(id: request.id) {
             await metadata.preparePreview(for: seed)
@@ -102,120 +81,121 @@ struct ChannelPreviewSheet: View {
 
     // MARK: - Identity
 
-    private var identityGroup: some View {
+    private var identityRow: some View {
         Button(action: openChannel) {
             HStack(alignment: .center, spacing: 12) {
                 avatar
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: details.name)
                         .appFont(.headline, weight: .semibold)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    if let handle = details.handle, !handle.isEmpty {
+                    if let handle = details.handle?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !handle.isEmpty {
                         Text(verbatim: handle)
                             .appFont(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    statsBlock
+                    factsLine
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Go to \(details.name)")
-        .accessibilityHint("Opens the channel")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Open \(details.name)'s channel")
+        .accessibilityHint("Leaves the comments for the channel page")
     }
 
     private var avatar: some View {
         ZStack {
             Circle().fill(MediaStyle.placeholderFill)
             Text(details.name.prefix(1).uppercased())
-                .font(.body.weight(.semibold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.secondary)
             KFImage(details.thumbnailURL)
-                .thumbnail(size: CGSize(width: 48, height: 48)) { Color.clear }
+                .thumbnail(size: CGSize(width: Self.avatarSize, height: Self.avatarSize)) {
+                    Color.clear
+                }
                 .resizable()
                 .scaledToFill()
-                .frame(width: 48, height: 48)
+                .frame(width: Self.avatarSize, height: Self.avatarSize)
         }
-        .frame(width: 48, height: 48)
+        .frame(width: Self.avatarSize, height: Self.avatarSize)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private var statsBlock: some View {
-        let core = coreStatsParts
-        let joined = joinedYearLabel
-        if core.isEmpty && joined == nil {
+    private var factsLine: some View {
+        if factParts.isEmpty {
             if metadata.isLoading(request.id) {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(.secondary)
                     .accessibilityLabel("Loading channel details")
             }
-        } else if let joined {
-            // Prefer one line; if join makes it too wide, drop join onto its own gray line.
-            ViewThatFits(in: .horizontal) {
-                statsText(statsPartsIncludingJoin)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    if !core.isEmpty {
-                        statsText(core)
-                    }
-                    Text(verbatim: joined)
-                        .appFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
         } else {
-            statsText(core)
+            // Usually one line; a long subscriber count at large type is allowed to wrap
+            // rather than truncate the joined year off the end.
+            Text(verbatim: factParts.joined(separator: " · "))
+                .appFont(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func statsText(_ parts: [String]) -> some View {
-        Text(verbatim: parts.joined(separator: " · "))
-            .appFont(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+    private var factParts: [String] {
+        var parts: [String] = []
+        if let subscribers = details.subscriberCount {
+            parts.append(subscriberLabel(subscribers))
+        }
+        if let videos = details.videoCount {
+            parts.append(videoLabel(videos))
+        }
+        if let joined = pageInfo.joinedYearLabel {
+            parts.append(joined)
+        }
+        return parts
     }
 
     // MARK: - Info
 
-    private var infoGroup: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if showsLatest, let title = pageInfo.latestTitle {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Latest")
-                        .appFont(.caption, weight: .semibold)
-                        .foregroundStyle(.secondary)
-                    Text(verbatim: title)
-                        .appFont(.caption)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+    @ViewBuilder
+    private var infoBlock: some View {
+        if latestTitle != nil || !aboutText.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if let latestTitle {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("Latest")
+                            .appFont(.caption, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: latestTitle)
+                            .appFont(.caption)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(String(localized: "Latest upload: \(latestTitle)"))
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(String(localized: "Latest upload: \(title)"))
+                if !aboutText.isEmpty {
+                    Text(verbatim: aboutText)
+                        .appFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
-            if showsAbout {
-                Text(verbatim: aboutText)
-                    .appFont(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -223,42 +203,26 @@ struct ChannelPreviewSheet: View {
 
     private func openChannel() {
         let channelID = request.id
-        metadata.prefetchChannelPage(id: channelID)
         dismiss()
+        player.channelPreviewRequest = nil
         AppLog(subsystem: "com.leshko.freetube", category: "Navigation")
             .info("Channel preview opening channel; collapsing player")
-        player.channelPreviewRequest = nil
         player.requestPlayerCollapse {
-            AppLog(subsystem: "com.leshko.freetube", category: "Navigation")
-                .info("Channel preview posting channel navigation")
             NotificationCenter.default.post(name: .freetubeOpenChannel, object: channelID)
         }
     }
 
-    private func videoCountLabel(_ count: Int) -> String {
-        if abs(count) >= 1_000 {
-            let compact = count.formatted(.number.notation(.compactName))
-            return String(localized: "\(compact) videos")
-        }
-        return String(localized: "\(count) videos")
+    // MARK: - Labels
+
+    private func subscriberLabel(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 subscriber")
+            : String(localized: "\(Video.compactNumber(count)) subscribers")
     }
 
-    private func subscriberCountLabel(_ count: Int) -> String {
-        if abs(count) >= 1_000 {
-            let compact = count.formatted(.number.notation(.compactName))
-            return String(localized: "\(compact) subscribers")
-        }
-        if count == 1 {
-            return String(localized: "1 subscriber")
-        }
-        return String(localized: "\(count) subscribers")
-    }
-}
-
-@available(iOS 17.0, *)
-private struct ChannelPreviewHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    private func videoLabel(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 video")
+            : String(localized: "\(Video.compactNumber(count)) videos")
     }
 }
