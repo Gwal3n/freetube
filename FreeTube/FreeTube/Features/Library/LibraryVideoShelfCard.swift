@@ -71,10 +71,18 @@ struct LibraryVideoShelfCard: View {
             video: video,
             offersPlayNext: true,
             onPlay: openVideo,
-            onMarkComplete: canMarkComplete && entry.duration > 0 && player.currentVideo?.id != entry.videoID
-                ? markComplete : nil,
+            onMarkComplete: markCompleteAction,
             onRemoveFromHistory: removeFromHistory
         )
+    }
+
+    /// Only an unwatched entry with a known length can be marked complete, and never the video
+    /// that is playing right now — that would finish it under the player.
+    private var markCompleteAction: (() -> Void)? {
+        guard canMarkComplete,
+              entry.duration > 0,
+              player.currentVideo?.id != entry.videoID else { return nil }
+        return { markComplete() }
     }
 
     private func openVideo() {
