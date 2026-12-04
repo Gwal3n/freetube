@@ -650,15 +650,26 @@ struct CommentsSection: View {
 
     private func toggleReplies(for comment: Comment) {
         pressedRail = nil
-        let isCollapsing = expandedReplyCommentIDs.contains(comment.id)
-        withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-            if isCollapsing {
-                _ = expandedReplyCommentIDs.remove(comment.id)
-                scrollToCollapsedRow(threadScrollID(comment.id))
-            } else {
+        guard expandedReplyCommentIDs.contains(comment.id) else {
+            withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
                 _ = expandedReplyCommentIDs.insert(comment.id)
-                Task { await model.loadReplies(for: comment) }
             }
+            Task { await model.loadReplies(for: comment) }
+            return
+        }
+        // A thread can hold hundreds of replies, and folding it removes all of them at once.
+        // Animating that removal slides every row below the thread up through the viewport in a
+        // single motion, while the lazy stack keeps inserting and removing rows as they travel,
+        // so the list smears and the collapsed row only settles at the end — it reads as if the
+        // control flies in from the bottom. The scroll back to this comment has to commit in the
+        // same transaction too: once the rows are gone the old offset sits outside the shorter
+        // content. Fold the thread instantly instead. A reply's own branch keeps its animated
+        // fold, because those rows are few and already on screen.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            _ = expandedReplyCommentIDs.remove(comment.id)
+            scrollToCollapsedRow(threadScrollID(comment.id))
         }
     }
 
