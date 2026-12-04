@@ -31,7 +31,10 @@ struct ChannelPreviewPageInfo: Equatable, Sendable {
     /// Year-only join label for the stats line, e.g. "Joined 2014".
     var joinedYearLabel: String? {
         guard let joinedText, let year = Self.year(in: joinedText) else { return nil }
-        return String(localized: "Joined \(year)")
+        // A year is a label, not a quantity: interpolating the `Int` directly localises it
+        // with grouping separators and the stats line reads "Joined 2,010".
+        let digits = year.formatted(.number.grouping(.never))
+        return String(localized: "Joined \(digits)")
     }
 
     private static let oneYear: TimeInterval = 365.25 * 24 * 60 * 60
