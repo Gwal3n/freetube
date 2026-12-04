@@ -1228,8 +1228,12 @@ struct FullScreenPlayer: View {
             if bottom > 0 { commentsHeadingBottom = bottom }
         }
         .environment(\.playerPanelScroller, panelScroller)
+        .modifier(PlayerPanelScrollOffsetBridge(scroller: panelScroller))
+        .onChange(of: collapseRange, initial: true) { _, range in
+            panelScroller.collapseRange = range
+        }
         .onAppear {
-            panelScroller.scroll = { id, anchor in
+            panelScroller.scrollToID = { id, anchor in
                 scrollProxy.scrollTo(id, anchor: anchor)
             }
         }
