@@ -18,8 +18,12 @@ struct CommentsSection: View {
     /// which subtree it is about to fold.
     @State private var pressedRail: PressedRail?
     @State private var isHeadingPinned = false
+    /// Height of the sticky comments heading, so a collapsed branch can scroll to sit just
+    /// below it instead of disappearing underneath.
+    @State private var pinnedHeaderHeight: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerStateManager.self) private var player
+    @Environment(\.playerPanelScroller) private var panelScroller
     @AppStorage("showFeaturedCommentPreview") private var showsFeaturedCommentPreview = false
     @AppStorage("featuredCommentsNearPlaybackOnly") private var featuredCommentsNearPlaybackOnly = false
     @AppStorage("autoLoadMoreComments") private var autoLoadMoreComments = true
@@ -54,6 +58,16 @@ struct CommentsSection: View {
     /// Distance from a reply guide's leading edge to that row's avatar, i.e. its indent.
     private func treeIndent(_ depth: Int) -> CGFloat {
         treeFirstRailX + CGFloat(depth) * treeStep - CommentRow.avatarSize(isReply: true) / 2
+    }
+
+    /// Stable scroll targets for the panel-owned scroll view. Threads and replies keep separate
+    /// namespaces so a comment can never collide with itself.
+    private func threadScrollID(_ commentID: String) -> String {
+        "commentThread-\(commentID)"
+    }
+
+    private func replyScrollID(_ commentID: String) -> String {
+        "commentReply-\(commentID)"
     }
 
     /// Which rail columns this row actually draws, in column order. Ancestor columns exist only
@@ -106,6 +120,11 @@ struct CommentsSection: View {
                             proxy.frame(in: .scrollView).minY <= 1
                         } action: { pinned in
                             isHeadingPinned = pinned
+                        }
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            if height > 0 { pinnedHeaderHeight = height }
                         }
                         .overlay(alignment: .bottom) {
                             Rectangle()
@@ -185,6 +204,12 @@ struct CommentsSection: View {
                         VStack(alignment: .leading, spacing: 0) {
                             commentThread(comment)
                         }
+                        .modifier(
+                            CommentScrollTarget(
+                                scrollID: threadScrollID(comment.id),
+                                clearance: pinCommentsHeading ? pinnedHeaderHeight : 0
+                            )
+                        )
                     }
                     if model.isLoading {
                         ProgressView()
@@ -484,6 +509,12 @@ struct CommentsSection: View {
             }
         }
         .padding(.horizontal, commentLeadingInset)
+        .modifier(
+            CommentScrollTarget(
+                scrollID: replyScrollID(node.comment.id),
+                clearance: pinCommentsHeading ? pinnedHeaderHeight : 0
+            )
+        )
     }
 
     /// A folded branch: the single row that replaces every descendant of a reply. It sits at the
@@ -615,9 +646,11 @@ struct CommentsSection: View {
 
     private func toggleReplies(for comment: Comment) {
         pressedRail = nil
+        let isCollapsing = expandedReplyCommentIDs.contains(comment.id)
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-            if expandedReplyCommentIDs.contains(comment.id) {
+            if isCollapsing {
                 _ = expandedReplyCommentIDs.remove(comment.id)
+                scrollToCollapsedRow(threadScrollID(comment.id))
             } else {
                 _ = expandedReplyCommentIDs.insert(comment.id)
                 Task { await model.loadReplies(for: comment) }
@@ -632,6 +665,7 @@ struct CommentsSection: View {
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
             if collapsed {
                 _ = collapsedReplyIDs.insert(commentID)
+                scrollToCollapsedRow(replyScrollID(commentID))
             } else {
                 _ = collapsedReplyIDs.remove(commentID)
             }
@@ -1050,6 +1084,39 @@ struct CommentsSection: View {
         }
         if model.comments.isEmpty && !model.isLoading {
             Task { await model.load() }
+        }
+    }
+
+    /// Bring a folded branch's own row to the top of the panel. The scroll view belongs to the
+    /// player, so the request goes through the coordinator it publishes. Only folding scrolls:
+    /// expanding reveals rows below the row the reader just tapped, so leaving the offset alone
+    /// keeps that row where they expect it.
+    private func scrollToCollapsedRow(_ id: String) {
+        panelScroller?.scrollTo(id, anchor: .top)
+    }
+}
+
+/// Marks a comment row as the scroll destination for its branch. When the comments heading is
+/// pinned, the scroll id sits one heading-height above the row: `scrollTo` aligns that id with
+/// the top of the viewport, which leaves the row itself visible just below the sticky header
+/// instead of tucked underneath it. The spacer is cancelled by the matching negative padding,
+/// so the row keeps its normal layout slot and the surrounding rows do not move.
+private struct CommentScrollTarget: ViewModifier {
+    let scrollID: String
+    let clearance: CGFloat
+
+    func body(content: Content) -> some View {
+        if clearance > 0 {
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: clearance)
+                    .id(scrollID)
+                    .allowsHitTesting(false)
+                content
+            }
+            .padding(.top, -clearance)
+        } else {
+            content.id(scrollID)
         }
     }
 }

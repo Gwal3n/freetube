@@ -53,6 +53,7 @@ struct FullScreenPlayer: View {
     @State private var holdSpeedIndicatorExpired = false
     @State private var panelScrollOffset: CGFloat = 0
     @State private var panelViewportHeight: CGFloat = 0
+    @State private var panelScroller = PlayerPanelScroller()
     @State private var commentsHeadingBottom: CGFloat = 0
     @State private var pendingCommentsCollapse: (() -> Void)?
     @State private var pendingCommentsCollapseNeedsTop = false
@@ -1225,6 +1226,12 @@ struct FullScreenPlayer: View {
         }
         .onPreferenceChange(PlayerCommentsAnchorPreferenceKey.self) { bottom in
             if bottom > 0 { commentsHeadingBottom = bottom }
+        }
+        .environment(\.playerPanelScroller, panelScroller)
+        .onAppear {
+            panelScroller.scroll = { id, anchor in
+                scrollProxy.scrollTo(id, anchor: anchor)
+            }
         }
         .onDisappear { PlayerScrollDiagnostics.shared.finish() }
     }
