@@ -1,6 +1,11 @@
 import SwiftUI
 import UIKit
 
+/// Vertical rail pieces run this far past their row's edges. Neighbouring pieces then overlap by a
+/// point instead of meeting exactly, so antialiasing cannot leave a light seam or a doubled edge at
+/// a row boundary or an elbow. The rails are opaque, so the overlap draws the same colour.
+private let railSeamOverlap: CGFloat = 1
+
 /// How a row's parent elbow meets the row.
 enum CommentTreeElbow {
     case none
@@ -54,7 +59,7 @@ struct CommentTreeRailSpec {
 /// parent rail with the elbow into its text, and the trunk down to its own children.
 ///
 /// The rails are strokes measured from the row itself (`GeometryReader`), so they always have a
-/// height to draw into, even inside a lazy stack, and butt caps meet the neighbouring row exactly.
+/// height to draw into, even inside a lazy stack.
 @available(iOS 17.0, *)
 struct CommentTreeRails: View {
     static let lineWidth: CGFloat = 1
@@ -113,7 +118,7 @@ struct CommentTreeRails: View {
         .accessibilityHidden(true)
     }
 
-    /// Butt caps: consecutive rows' rails share an exact edge, so no cap bleeds into the row below.
+    /// Butt caps: the overlap above does the joining, so caps stay flat rather than adding ends.
     private static var strokeStyle: StrokeStyle {
         StrokeStyle(lineWidth: lineWidth, lineCap: .butt, lineJoin: .round)
     }
@@ -135,6 +140,8 @@ private struct CommentTreeRailShape: Shape {
         guard height > 0.5 else { return path }
 
         let geometry = spec.geometry
+        let top = -railSeamOverlap
+        let bottom = height + railSeamOverlap
         func includes(_ column: Int) -> Bool { onlyColumn == nil || onlyColumn == column }
 
         // An ancestor rail passes straight through the row, but only while that ancestor still has a
@@ -144,8 +151,8 @@ private struct CommentTreeRailShape: Shape {
         for (column, continues) in spec.ancestorContinues.enumerated()
         where continues && column < ancestorLimit && includes(column) {
             let x = geometry.railX(column)
-            path.move(to: CGPoint(x: x, y: 0))
-            path.addLine(to: CGPoint(x: x, y: height))
+            path.move(to: CGPoint(x: x, y: top))
+            path.addLine(to: CGPoint(x: x, y: bottom))
         }
 
         guard let parentColumn = spec.parentColumn, includes(parentColumn) else { return path }
@@ -171,7 +178,7 @@ private struct CommentTreeRailShape: Shape {
             let control = radius * 0.552_284_75
             let curveStartY = elbowY - radius
 
-            path.move(to: CGPoint(x: parentX, y: 0))
+            path.move(to: CGPoint(x: parentX, y: top))
             path.addLine(to: CGPoint(x: parentX, y: curveStartY))
             path.addCurve(
                 to: CGPoint(x: parentX + radius, y: elbowY),
@@ -181,14 +188,14 @@ private struct CommentTreeRailShape: Shape {
             path.addLine(to: CGPoint(x: armEndX, y: elbowY))
 
             if spec.parentBarContinues {
-                // Continues past this row to a later sibling. It starts exactly on the elbow's start
-                // point, so its butt cap lies on the rail instead of beside it.
-                path.move(to: CGPoint(x: parentX, y: curveStartY))
-                path.addLine(to: CGPoint(x: parentX, y: height))
+                // Continues past this row to a later sibling. It starts a point above the elbow's
+                // start, so it overlaps the vertical instead of meeting it at one point.
+                path.move(to: CGPoint(x: parentX, y: curveStartY - railSeamOverlap))
+                path.addLine(to: CGPoint(x: parentX, y: bottom))
             }
         } else if spec.parentBarContinues {
-            path.move(to: CGPoint(x: parentX, y: 0))
-            path.addLine(to: CGPoint(x: parentX, y: height))
+            path.move(to: CGPoint(x: parentX, y: top))
+            path.addLine(to: CGPoint(x: parentX, y: bottom))
         }
 
         return path
@@ -204,7 +211,7 @@ private struct CommentTreeTrunkShape: Shape {
         var path = Path()
         guard startY < rect.height else { return path }
         path.move(to: CGPoint(x: x, y: startY))
-        path.addLine(to: CGPoint(x: x, y: rect.height))
+        path.addLine(to: CGPoint(x: x, y: rect.height + railSeamOverlap))
         return path
     }
 }
