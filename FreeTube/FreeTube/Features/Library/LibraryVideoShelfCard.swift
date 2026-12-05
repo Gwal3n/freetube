@@ -76,8 +76,7 @@ struct LibraryVideoShelfCard: View {
         )
     }
 
-    /// Only an unwatched entry with a known length can be marked complete, and never the video
-    /// that is playing right now — that would finish it under the player.
+    /// Only an unwatched entry with a known length, and never the playing video.
     private var markCompleteAction: (() -> Void)? {
         guard canMarkComplete,
               entry.duration > 0,

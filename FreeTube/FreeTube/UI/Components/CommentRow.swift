@@ -9,10 +9,9 @@ struct CommentRow: View {
     static let contentSpacing: CGFloat = 10
     static let replyVerticalPadding: CGFloat = 6
     static let topLevelVerticalPadding: CGFloat = 10
-    /// Line height of the author row. The tree uses it to centre the elbow on the handle when
-    /// commenter photos are hidden and there is no avatar to aim at.
+    /// Line height of the author row, used to centre the elbow when photos are hidden.
     static let authorLineHeight: CGFloat = 16
-    /// Fixed width of the thumbs-up icon, so its centre is known and the trunk can hang from it.
+    /// Fixed width of the thumbs-up icon, so its centre is known.
     static let likeIconWidth: CGFloat = 16
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

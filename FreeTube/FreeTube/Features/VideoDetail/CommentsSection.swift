@@ -7,14 +7,10 @@ struct CommentsSection: View {
     let countText: String?
     let onCollapseRequested: (@escaping () -> Void) -> Void
     @State private var model: CommentsViewModel
-    /// Collapsed and unloaded by default. Showing the header does not load the comment tree.
     @State private var isExpanded = false
     @State private var collapseAfterScroll = false
-    /// Open threads and folded branches. Owned here so a sort change can reset every thread at once.
     @State private var tree = CommentTreeState()
     @State private var isHeadingPinned = false
-    /// Height of the sticky comments heading, so a folded branch can scroll to sit just below it
-    /// instead of disappearing underneath.
     @State private var pinnedHeaderHeight: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerStateManager.self) private var player
@@ -47,8 +43,7 @@ struct CommentsSection: View {
                     }
                     .clipped()
                 } header: {
-                    // Solid black, never material: blur over the player panel looked milky.
-                    // The hairline appears only once the heading is anchored at the top.
+                    // Solid black, never material: a blur over the player looked milky.
                     header
                         .background(Color.black)
                         .onGeometryChange(for: Bool.self) { proxy in
@@ -99,8 +94,6 @@ struct CommentsSection: View {
             PlayerScrollDiagnostics.shared.setCommentsExpanded(expanded)
         }
         .onDisappear { PlayerScrollDiagnostics.shared.setCommentsExpanded(false) }
-        // Covers state restoration where the section mounts expanded. Collapsed sections remain
-        // unloaded unless the user explicitly enables the featured-comment preview.
         .task(id: "\(showsFeaturedCommentPreview):\(featuredCommentsNearPlaybackOnly)") {
             if showsFeaturedCommentPreview {
                 await model.loadTeaser(onlyTimed: featuredCommentsNearPlaybackOnly)
@@ -133,8 +126,6 @@ struct CommentsSection: View {
                     .padding(.vertical, 12)
                 } else {
                     ForEach(visibleComments) { comment in
-                        // One stable child per comment keeps the lazy stack from expanding every
-                        // reply branch merely to count its rows.
                         CommentThreadView(
                             comment: comment,
                             model: model,
@@ -246,8 +237,6 @@ struct CommentsSection: View {
     }
 
     private func sortLabel(for mode: CommentSortingMode) -> String {
-        // YouTube's first sort is its default top-ranked ordering. Keep its token untouched;
-        // only present a shorter label in our menu.
         mode.id == model.sortingModes.first?.id ? String(localized: "Best") : mode.label
     }
 
@@ -266,9 +255,7 @@ struct CommentsSection: View {
     private func toggleComments() {
         guard !collapseAfterScroll else { return }
         if isExpanded && pinCommentsHeading && !player.playerPanelAtTop {
-            // Preserve the comment tree until the heading reaches the bottom of the panel.
-            // Removing it while scrolled deep inside comments leaves the scroll view beyond its
-            // new content extent and flashes the canvas.
+            // Removing the tree earlier flashes the canvas.
             collapseAfterScroll = true
             onCollapseRequested {
                 guard collapseAfterScroll else { return }
@@ -318,8 +305,6 @@ struct PlayerCommentsAnchorPreferenceKey: PreferenceKey {
     }
 }
 
-/// Static geometry keeps the expanded section stable while its first page arrives. Deliberately
-/// avoids shimmer so loading does not add continuous animation beneath a playing video.
 private struct CommentListPlaceholder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {

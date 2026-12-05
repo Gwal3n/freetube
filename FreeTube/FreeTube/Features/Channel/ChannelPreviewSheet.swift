@@ -1,10 +1,7 @@
 import SwiftUI
 import Kingfisher
 
-/// Content-sized card for a channel met in the comments: who it is, how big, how old, what it
-/// last published and a couple of lines of about — enough to place a name without opening the
-/// channel page and losing the thread being read. The identity row is the only way out to the
-/// channel itself.
+/// Content-sized card for a channel met in the comments. The identity row opens the channel.
 @available(iOS 17.0, *)
 struct ChannelPreviewSheet: View {
     let request: ChannelPreviewRequest
@@ -12,14 +9,8 @@ struct ChannelPreviewSheet: View {
     @Environment(PlayerStateManager.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var metadata = ChannelPreviewMetadataStore.shared
-    /// Height of the card's content. The card is fitted to exactly this, so it is also the
-    /// whole card and never has to account for the strip a sheet keeps for the home indicator.
     @State private var contentHeight: CGFloat = 0
 
-    /// Opening height, and the floor for a channel with little to show. Starting here rather
-    /// than at a typical full card means the sheet only ever grows once the rest arrives — a
-    /// card that opens tall and then collapses reads as a glitch — and a sparse channel keeps a
-    /// card with the identity block centred in it instead of a sliver.
     private static let minimumHeight: CGFloat = 120
     private static let avatarSize: CGFloat = 52
 
@@ -35,8 +26,7 @@ struct ChannelPreviewSheet: View {
         details.descriptionText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    /// The latest upload only earns a row while it is still recent; an old title says nothing
-    /// about a channel that a reader looking up a commenter would care about.
+    /// The latest upload only earns a row while it is still recent.
     private var latestTitle: String? {
         guard pageInfo.showsLatestTitle,
               let title = pageInfo.latestTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -50,14 +40,11 @@ struct ChannelPreviewSheet: View {
             infoBlock
         }
         .padding(.horizontal, 20)
-        // Clearance under the system drag indicator; the block is centred in the card below, so
-        // this and the bottom inset stay close enough to look deliberate.
         .padding(.top, 18)
         .padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        // Measured here, before the card is claimed below, so the detent follows the content
-        // and not the space the content was given.
+        // Measured before the card is claimed below, so the detent follows the content.
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { height in
@@ -66,10 +53,7 @@ struct ChannelPreviewSheet: View {
             guard fitted > 1, abs(fitted - contentHeight) > 0.5 else { return }
             contentHeight = fitted
         }
-        // The card is exactly as tall as the block above, so it has to own the bottom strip the
-        // sheet otherwise reserves for the home indicator. Left to the system, that strip is
-        // taken out of a card that already ends above the indicator, and the leftover shows up
-        // as dead space under the last line with the text pinned to the grabber.
+        // The card owns the home-indicator strip; otherwise it leaves dead space below the text.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .ignoresSafeArea(.container, edges: .bottom)
         .presentationDetents([.height(cardHeight)])

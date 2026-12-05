@@ -1,14 +1,11 @@
 import SwiftUI
 
-/// One top-level comment and its reply tree. The rows come from `CommentTreeLayout`; this view
-/// places their rails, tap targets and scroll anchors, and turns taps into fold and expand changes.
 @available(iOS 17.0, *)
 struct CommentThreadView: View {
     let comment: Comment
     let model: CommentsViewModel
     let tree: CommentTreeState
-    /// Clearance below the top of the panel for a folded branch, so it does not slide under the
-    /// pinned comments heading.
+    /// Clearance for a folded branch, so it does not slide under the pinned heading.
     let scrollClearance: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -113,7 +110,6 @@ struct CommentThreadView: View {
             replyRow(row)
                 .transition(.opacity)
         case .collapsed:
-            // The folded row grows in from the parent's indent instead of popping into place.
             collapsedRow(row)
                 .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
         }
@@ -121,9 +117,7 @@ struct CommentThreadView: View {
 
     private func replyRow(_ row: CommentTreeRow) -> some View {
         let indent = geometry.indent(column: row.depth)
-        // A clamped reply shares its parent's rail with its children, so its trunk hangs in that same
-        // column. Hanging it in its own depth instead left the rail dangling one step to the right of
-        // the replies that actually connect to it.
+        // A clamped reply shares its parent's rail with its children, so its trunk hangs there too.
         let trunkColumn = min(row.depth, CommentTreeMetrics.maxVisualDepth - 1)
         let hasTrunk = row.hasChildren
         let trunkHighlighted = row.highlightedColumn == trunkColumn
@@ -141,8 +135,6 @@ struct CommentThreadView: View {
                 : nil
         )
         return HStack(alignment: .top, spacing: 0) {
-            // The gutter holds only rails. The overlay owns its tap targets, so a tap maps to the
-            // rail column it landed on rather than to this row.
             Color.clear.frame(width: indent)
             CommentRow(
                 comment: row.comment,
@@ -166,7 +158,6 @@ struct CommentThreadView: View {
         .modifier(anchor(CommentTreeMetrics.replyScrollID(row.comment.id)))
     }
 
-    /// A folded branch: the single line that stands in for every descendant of a reply.
     private func collapsedRow(_ row: CommentTreeRow) -> some View {
         let labelIndent = geometry.collapsedLabelIndent(depth: row.depth)
         let spec = CommentTreeRailSpec(
@@ -207,8 +198,6 @@ struct CommentThreadView: View {
         .padding(.horizontal, CommentTreeMetrics.leadingInset)
     }
 
-    /// The thread's single continuation control. It is laid out like a first-level reply, so the
-    /// last branch's rail runs into it rather than ending above an unrelated button.
     private func replyContinuationRow(isLoading: Bool) -> some View {
         let indent = geometry.indent(column: 1)
         let isPressed = tree.pressedRail.map { $0.threadID == comment.id && $0.column == 0 } ?? false
@@ -260,7 +249,6 @@ struct CommentThreadView: View {
         )
     }
 
-    /// Rails and tap targets for one row, laid over the row's own frame.
     private func treeOverlay(
         _ spec: CommentTreeRailSpec,
         ownerID: String,
@@ -279,8 +267,6 @@ struct CommentThreadView: View {
         }
     }
 
-    /// Horizontal extent of a rail's tap target: one rail wide, centred on the rail, and kept inside
-    /// the row, so a target near the leading edge never reaches past it.
     private func railSlice(_ column: Int) -> (left: CGFloat, width: CGFloat) {
         let centre = geometry.railX(column)
         let half = CommentTreeMetrics.step / 2
@@ -288,8 +274,6 @@ struct CommentThreadView: View {
         return (left, centre + half - left)
     }
 
-    /// One tap slice per rail column. Inactive slices get no target, so the gutter never takes taps
-    /// from a branch whose rail has ended, and is otherwise empty.
     private func gutterTargets(owners: [String], active: [Bool]) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
@@ -316,7 +300,6 @@ struct CommentThreadView: View {
         }
     }
 
-    /// The tap target for a trunk: the stretch from its start to the bottom of the row, one rail wide.
     private func trunkTarget(_ trunk: CommentTreeTrunk, ownerID: String, label: String) -> some View {
         GeometryReader { proxy in
             let top = trunk.startY(in: proxy.size.height)
@@ -340,8 +323,6 @@ struct CommentThreadView: View {
 
     // MARK: - Actions
 
-    /// A tap on a rail folds the branch its owner belongs to. The owner that is this thread's own
-    /// comment toggles the whole thread.
     private func tapBranch(_ ownerID: String) {
         tree.pressedRail = nil
         if ownerID == comment.id {
@@ -354,8 +335,7 @@ struct CommentThreadView: View {
     private func toggleThread() {
         tree.pressedRail = nil
         if isThreadExpanded {
-            // Folding animates exactly as a reply branch does. The scroll to this comment is set in
-            // the same transaction, so the offset matches the content once the replies have left.
+            // Scroll in the same transaction, so the offset matches the shorter content.
             withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
                 tree.setThread(comment.id, expanded: false)
                 scrollToFoldedRow(CommentTreeMetrics.threadScrollID(comment.id))
@@ -368,7 +348,6 @@ struct CommentThreadView: View {
         }
     }
 
-    /// Collapse or restore one reply's branch. Only descendants are affected.
     private func setBranch(_ commentID: String, collapsed: Bool) {
         tree.pressedRail = nil
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
@@ -379,8 +358,6 @@ struct CommentThreadView: View {
         }
     }
 
-    /// Bring a folded row to the top of the panel, below the pinned heading if there is one. Only
-    /// folding scrolls: expanding reveals rows below the one the reader tapped, so the offset stays.
     private func scrollToFoldedRow(_ id: String) {
         if panelScroller?.scrollToAnchor(id, clearance: scrollClearance) == true {
             return
@@ -415,9 +392,6 @@ struct CommentThreadView: View {
     }
 }
 
-/// Reports where a row sits in the panel's content space. The offset is stable while the panel
-/// scrolls, so this fires when the tree's layout changes rather than on every scroll tick, and a
-/// folded branch can look up the row it has to lift.
 @available(iOS 17.0, *)
 private struct CommentScrollTarget: ViewModifier {
     let scrollID: String
@@ -435,8 +409,6 @@ private struct CommentScrollTarget: ViewModifier {
     }
 }
 
-/// Makes a rail's tap target report itself as the rail under the finger while it is pressed, so the
-/// branch brightens before the fold. The button itself stays invisible.
 @available(iOS 17.0, *)
 private struct BranchRailButtonStyle: ButtonStyle {
     let ownerID: String
