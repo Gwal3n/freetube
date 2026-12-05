@@ -20,6 +20,8 @@ This file gives Claude Code the context, constraints, and conventions it must fo
 
 These come first. Violating them breaks the project.
 
+0. Don't overexplain stuff. Be it in code comments or in the app. Don't add useless obvious commebts. Don't add lines of comments. If a comment is optional, omit it. Only add comments where they are absolutely essential. Don't explain obvious stuff. Don't add unnecessary labels. Don't explain things that the code or a feature does not do. Don't leave any prompt residues.
+
 1. **No Google Cloud YouTube Data API or YouTube account.** Anonymous feeds and metadata go through `b5i/YouTubeKit`; native playback resolution goes through the vendored `alexeichhorn/YouTubeKit` snapshot exposed as `FreeTubeStreamKit`. Never add login, authenticated account requests, `GoogleAPIClientForREST`, `YTPlayerView`, IFrame embeds, or `https://www.googleapis.com/youtube/v3/...`.
 2. **No `dimitris-c/AudioStreaming`.** It is for raw audio streams (Icecast/Shoutcast). YouTube serves HLS/DASH. Playback uses `AVPlayer` only.
 3. **No App Store assumptions.** Do not add capabilities, entitlements, or workarounds aimed at App Store review. Sideload-honest behavior is expected.

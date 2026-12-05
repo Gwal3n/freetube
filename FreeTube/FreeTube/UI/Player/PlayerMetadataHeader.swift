@@ -17,9 +17,12 @@ struct PlayerMetadataHeader<Actions: View>: View {
     let actions: Actions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appFontPreset) private var fontPreset
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sponsorBlockColorOverridesJSON") private var sponsorBlockColorOverridesJSON = "{}"
     @State private var showingFullVideoDescription = false
+    @State private var subscriptions = LocalSubscriptionStore.shared
     @ScaledMetric(relativeTo: .title3) private var titleLineHeight: CGFloat = 25
+    private static var avatarSize: CGFloat { 44 }
 
     init(
         video: Video,
@@ -179,32 +182,92 @@ struct PlayerMetadataHeader<Actions: View>: View {
 
     @ViewBuilder
     private var channelControl: some View {
-        if canOpenChannel {
-            Button(action: onOpenChannel) {
-                channelRow
+        HStack(alignment: .center, spacing: 12) {
+            if canOpenChannel {
+                Button(action: onOpenChannel) { channelAvatar }
+                    .buttonStyle(ResponsiveButtonStyle())
+                    .accessibilityHidden(true)
+            } else {
+                channelAvatar
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(ResponsiveButtonStyle())
-            .accessibilityLabel("Open channel, \(video.channelName)")
-        } else {
-            channelRow
-        }
-    }
 
-    private var channelRow: some View {
-        HStack(spacing: 12) {
-            KFImage(video.channelThumbnailURL)
-                .thumbnail(size: CGSize(width: 32, height: 32)) {
-                    Circle().fill(MediaStyle.placeholderFill)
+            VStack(alignment: .leading, spacing: 2) {
+                if canOpenChannel {
+                    Button(action: onOpenChannel) {
+                        Text(video.channelName)
+                            .appFont(.subheadline, weight: .medium)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .multilineTextAlignment(.leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ResponsiveButtonStyle())
+                    .accessibilityLabel("Open channel, \(video.channelName)")
+                } else {
+                    Text(video.channelName)
+                        .appFont(.subheadline, weight: .medium)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 }
-                .resizable()
-                .scaledToFill()
-                .frame(width: 32, height: 32)
-                .clipShape(Circle())
-
-            Text(video.channelName)
-                .appFont(.subheadline, weight: .medium)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                if canSubscribe {
+                    subscribeButton
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 44)
+    }
+
+    private var channelAvatar: some View {
+        KFImage(video.channelThumbnailURL)
+            .thumbnail(size: CGSize(width: Self.avatarSize, height: Self.avatarSize)) {
+                Circle().fill(MediaStyle.placeholderFill)
+            }
+            .resizable()
+            .scaledToFill()
+            .frame(width: Self.avatarSize, height: Self.avatarSize)
+            .clipShape(Circle())
+    }
+
+    private var canSubscribe: Bool {
+        let channelID = video.channelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !channelID.isEmpty && !channelID.hasPrefix("fetch-")
+    }
+
+    private var subscribeButton: some View {
+        let isSubscribed = subscriptions.contains(video.channelID)
+        return Button {
+            setSubscribed(!isSubscribed)
+        } label: {
+            Text(isSubscribed ? "Subscribed" : "Subscribe")
+                .appFont(.caption, weight: .semibold)
+                .foregroundStyle(isSubscribed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(reduceMotion ? nil : InterfaceMotion.quick, value: isSubscribed)
+        .accessibilityLabel(isSubscribed
+            ? "Unsubscribe from \(video.channelName)"
+            : "Subscribe to \(video.channelName)")
+    }
+
+    private func setSubscribed(_ subscribed: Bool) {
+        guard subscribed else {
+            subscriptions.remove(channelID: video.channelID)
+            return
+        }
+        subscriptions.add(
+            Channel(
+                id: video.channelID,
+                name: video.channelName,
+                handle: nil,
+                thumbnailURL: video.channelThumbnailURL,
+                bannerURL: nil,
+                subscriberCount: nil,
+                videoCount: nil,
+                isSubscribed: true,
+                descriptionText: nil
+            )
+        )
     }
 }
