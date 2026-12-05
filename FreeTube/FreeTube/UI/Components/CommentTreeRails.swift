@@ -81,14 +81,22 @@ struct CommentTreeRails: View {
 
     let spec: CommentTreeRailSpec
 
+    /// Rails are snapped to whole pixels before they are stroked. A 1 pt line drawn between pixels
+    /// covers its edge pixels only partly, so two pieces of rail that overlap at a join each darken
+    /// the other's soft edges and the join reads as a slightly bolder, thicker segment. Snapped, the
+    /// stroke covers whole pixels, and overlapping pieces land on exactly the same ones.
+    @Environment(\.displayScale) private var displayScale
+
     var body: some View {
         GeometryReader { proxy in
+            let pixelScale = max(displayScale, 1)
             ZStack(alignment: .topLeading) {
                 CommentTreeRailShape(
                     spec: spec,
                     onlyColumn: nil,
                     cornerRadius: Self.cornerRadius,
-                    armGap: Self.armGap
+                    armGap: Self.armGap,
+                    pixelScale: pixelScale
                 )
                 .stroke(Self.lineColor, style: Self.strokeStyle)
 
@@ -97,7 +105,8 @@ struct CommentTreeRails: View {
                         spec: spec,
                         onlyColumn: column,
                         cornerRadius: Self.cornerRadius,
-                        armGap: Self.armGap
+                        armGap: Self.armGap,
+                        pixelScale: pixelScale
                     )
                     .stroke(Self.highlightedLineColor, style: Self.strokeStyle)
                 }
@@ -105,7 +114,8 @@ struct CommentTreeRails: View {
                 if let trunk = spec.trunk {
                     CommentTreeTrunkShape(
                         x: spec.geometry.railX(trunk.column),
-                        startY: trunk.startY(in: proxy.size.height)
+                        startY: trunk.startY(in: proxy.size.height),
+                        pixelScale: pixelScale
                     )
                     .stroke(
                         trunk.highlighted ? Self.highlightedLineColor : Self.lineColor,
@@ -133,11 +143,17 @@ private struct CommentTreeRailShape: Shape {
     let onlyColumn: Int?
     let cornerRadius: CGFloat
     let armGap: CGFloat
+    /// Pixels per point, so every rail lands on the pixel grid.
+    let pixelScale: CGFloat
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let height = rect.height
         guard height > 0.5 else { return path }
+
+        func snap(_ value: CGFloat) -> CGFloat {
+            (value * pixelScale).rounded() / pixelScale
+        }
 
         let geometry = spec.geometry
         let top = -railSeamOverlap
@@ -150,14 +166,14 @@ private struct CommentTreeRailShape: Shape {
         let ancestorLimit = spec.parentColumn ?? Int.max
         for (column, continues) in spec.ancestorContinues.enumerated()
         where continues && column < ancestorLimit && includes(column) {
-            let x = geometry.railX(column)
+            let x = snap(geometry.railX(column))
             path.move(to: CGPoint(x: x, y: top))
             path.addLine(to: CGPoint(x: x, y: bottom))
         }
 
         guard let parentColumn = spec.parentColumn, includes(parentColumn) else { return path }
-        let parentX = geometry.railX(parentColumn)
-        let armEndX = spec.indentWidth - armGap
+        let parentX = snap(geometry.railX(parentColumn))
+        let armEndX = snap(spec.indentWidth - armGap)
         let travel = armEndX - parentX
 
         let elbowY: CGFloat?
@@ -165,9 +181,9 @@ private struct CommentTreeRailShape: Shape {
         case .none:
             elbowY = nil
         case .at(let y):
-            elbowY = y
+            elbowY = snap(y)
         case .rowCentre:
-            elbowY = height / 2
+            elbowY = snap(height / 2)
         }
 
         // The parent rail and its elbow are one subpath. The curve starts vertical, so the joint
@@ -206,12 +222,16 @@ private struct CommentTreeRailShape: Shape {
 private struct CommentTreeTrunkShape: Shape {
     let x: CGFloat
     let startY: CGFloat
+    let pixelScale: CGFloat
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
         guard startY < rect.height else { return path }
-        path.move(to: CGPoint(x: x, y: startY))
-        path.addLine(to: CGPoint(x: x, y: rect.height + railSeamOverlap))
+        // Snapped like the elbow's rail, so the two overlap on the same pixel column and the join
+        // cannot pick up a soft, darker edge.
+        let snappedX = (x * max(pixelScale, 1)).rounded() / max(pixelScale, 1)
+        path.move(to: CGPoint(x: snappedX, y: startY))
+        path.addLine(to: CGPoint(x: snappedX, y: rect.height + railSeamOverlap))
         return path
     }
 }

@@ -121,10 +121,12 @@ struct CommentThreadView: View {
 
     private func replyRow(_ row: CommentTreeRow) -> some View {
         let indent = geometry.indent(column: row.depth)
-        let ownColumn = row.depth
-        // A clamped reply shares its parent's rail, so only replies short of the cap have a trunk.
-        let hasTrunk = row.hasChildren && ownColumn < CommentTreeMetrics.maxVisualDepth
-        let trunkHighlighted = row.highlightedColumn == ownColumn
+        // A clamped reply shares its parent's rail with its children, so its trunk hangs in that same
+        // column. Hanging it in its own depth instead left the rail dangling one step to the right of
+        // the replies that actually connect to it.
+        let trunkColumn = min(row.depth, CommentTreeMetrics.maxVisualDepth - 1)
+        let hasTrunk = row.hasChildren
+        let trunkHighlighted = row.highlightedColumn == trunkColumn
             || tree.pressedRail?.ownerID == row.comment.id
         let spec = CommentTreeRailSpec(
             geometry: geometry,
@@ -135,7 +137,7 @@ struct CommentThreadView: View {
             elbow: .at(geometry.replyElbowY),
             highlightedColumn: row.highlightedColumn,
             trunk: hasTrunk
-                ? trunk(column: ownColumn, isReply: true, highlighted: trunkHighlighted)
+                ? trunk(column: trunkColumn, isReply: true, highlighted: trunkHighlighted)
                 : nil
         )
         return HStack(alignment: .top, spacing: 0) {
