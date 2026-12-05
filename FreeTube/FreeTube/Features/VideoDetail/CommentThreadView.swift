@@ -2,9 +2,6 @@ import SwiftUI
 
 /// One top-level comment and its reply tree. The rows come from `CommentTreeLayout`; this view
 /// places their rails, tap targets and scroll anchors, and turns taps into fold and expand changes.
-///
-/// The trunk of every parent starts at the same kind of point, chosen by whether avatars are shown:
-/// below the avatar when they are, and below the comment's own content when they are not.
 @available(iOS 17.0, *)
 struct CommentThreadView: View {
     let comment: Comment
@@ -20,6 +17,10 @@ struct CommentThreadView: View {
     @AppStorage("showCommentAuthorPhotos") private var showsAvatars = true
     @AppStorage("openCommentAuthorChannels") private var openCommentAuthorChannels = false
     @State private var hiddenAuthors = HiddenCommentAuthorsStore.shared
+
+    private var geometry: CommentTreeGeometry {
+        CommentTreeGeometry(showsAvatars: showsAvatars)
+    }
 
     private var canShowReplies: Bool {
         comment.replyCount > 0 && comment.replyContinuationToken != nil
@@ -42,9 +43,13 @@ struct CommentThreadView: View {
     // MARK: - Rows
 
     private var topLevelRow: some View {
-        let trunkHighlighted = tree.pressedRail?.ownerID == comment.id
         let spec = CommentTreeRailSpec(
-            trunk: trunk(column: 0, isReply: false, highlighted: trunkHighlighted)
+            geometry: geometry,
+            trunk: trunk(
+                column: 0,
+                isReply: false,
+                highlighted: tree.pressedRail?.ownerID == comment.id
+            )
         )
         return CommentRow(
             comment: comment,
@@ -115,18 +120,19 @@ struct CommentThreadView: View {
     }
 
     private func replyRow(_ row: CommentTreeRow) -> some View {
-        let indent = CommentTreeMetrics.indent(column: row.depth)
+        let indent = geometry.indent(column: row.depth)
         let ownColumn = row.depth
         // A clamped reply shares its parent's rail, so only replies short of the cap have a trunk.
         let hasTrunk = row.hasChildren && ownColumn < CommentTreeMetrics.maxVisualDepth
         let trunkHighlighted = row.highlightedColumn == ownColumn
             || tree.pressedRail?.ownerID == row.comment.id
         let spec = CommentTreeRailSpec(
+            geometry: geometry,
             indentWidth: indent,
             ancestorContinues: row.ancestorContinues,
             parentColumn: row.parentColumn,
             parentBarContinues: row.parentBarContinues,
-            elbow: .at(CommentTreeMetrics.replyElbowY(showsAvatars: showsAvatars)),
+            elbow: .at(geometry.replyElbowY),
             highlightedColumn: row.highlightedColumn,
             trunk: hasTrunk
                 ? trunk(column: ownColumn, isReply: true, highlighted: trunkHighlighted)
@@ -160,11 +166,9 @@ struct CommentThreadView: View {
 
     /// A folded branch: the single line that stands in for every descendant of a reply.
     private func collapsedRow(_ row: CommentTreeRow) -> some View {
-        let labelIndent = CommentTreeMetrics.collapsedLabelIndent(
-            depth: row.depth,
-            showsAvatars: showsAvatars
-        )
+        let labelIndent = geometry.collapsedLabelIndent(depth: row.depth)
         let spec = CommentTreeRailSpec(
+            geometry: geometry,
             indentWidth: labelIndent,
             ancestorContinues: row.ancestorContinues,
             parentColumn: row.parentColumn,
@@ -204,9 +208,10 @@ struct CommentThreadView: View {
     /// The thread's single continuation control. It is laid out like a first-level reply, so the
     /// last branch's rail runs into it rather than ending above an unrelated button.
     private func replyContinuationRow(isLoading: Bool) -> some View {
-        let indent = CommentTreeMetrics.indent(column: 1)
+        let indent = geometry.indent(column: 1)
         let isPressed = tree.pressedRail.map { $0.threadID == comment.id && $0.column == 0 } ?? false
         let spec = CommentTreeRailSpec(
+            geometry: geometry,
             indentWidth: indent,
             parentColumn: 0,
             elbow: .at(CommentTreeMetrics.continuationElbowY),
@@ -245,14 +250,12 @@ struct CommentThreadView: View {
 
     // MARK: - Trunks and tap targets
 
-    /// Where a trunk starts: below the avatar when avatars are shown, otherwise below the content.
     private func trunk(column: Int, isReply: Bool, highlighted: Bool) -> CommentTreeTrunk {
-        let start: CommentTreeTrunkStart = showsAvatars
-            ? .y(CommentTreeMetrics.trunkTopBelowAvatar(isReply: isReply))
-            : .contentBottom(
-                inset: isReply ? CommentRow.replyVerticalPadding : CommentRow.topLevelVerticalPadding
-            )
-        return CommentTreeTrunk(column: column, start: start, highlighted: highlighted)
+        CommentTreeTrunk(
+            column: column,
+            start: geometry.trunkStart(isReply: isReply),
+            highlighted: highlighted
+        )
     }
 
     /// Rails and tap targets for one row, laid over the row's own frame.
@@ -266,7 +269,7 @@ struct CommentThreadView: View {
         ZStack(alignment: .topLeading) {
             CommentTreeRails(spec: spec)
             if !gutterOwners.isEmpty {
-                gutterTargets(owners: gutterOwners, active: gutterActive, width: spec.indentWidth)
+                gutterTargets(owners: gutterOwners, active: gutterActive)
             }
             if let trunk = spec.trunk {
                 trunkTarget(trunk, ownerID: ownerID, label: trunkLabel)
@@ -274,49 +277,57 @@ struct CommentThreadView: View {
         }
     }
 
-    /// One tap slice per rail column, each one rail wide and centred on its rail. Inactive slices
-    /// stay in the layout but are inert, and the gutter is otherwise empty, so it never takes taps
-    /// from comment content.
-    private func gutterTargets(owners: [String], active: [Bool], width: CGFloat) -> some View {
+    /// Horizontal extent of a rail's tap target: one rail wide, centred on the rail, and kept inside
+    /// the row, so a target near the leading edge never reaches past it.
+    private func railSlice(_ column: Int) -> (left: CGFloat, width: CGFloat) {
+        let centre = geometry.railX(column)
+        let half = CommentTreeMetrics.step / 2
+        let left = max(0, centre - half)
+        return (left, centre + half - left)
+    }
+
+    /// One tap slice per rail column. Inactive slices get no target, so the gutter never takes taps
+    /// from a branch whose rail has ended, and is otherwise empty.
+    private func gutterTargets(owners: [String], active: [Bool]) -> some View {
         GeometryReader { proxy in
-            HStack(spacing: 0) {
-                Color.clear.frame(width: CommentTreeMetrics.railX(0) - CommentTreeMetrics.step / 2)
+            ZStack(alignment: .topLeading) {
                 ForEach(Array(owners.enumerated()), id: \.offset) { column, ownerID in
                     if active.indices.contains(column), active[column] {
+                        let slice = railSlice(column)
                         Button {
                             tapBranch(ownerID)
                         } label: {
                             Color.clear
-                                .frame(width: CommentTreeMetrics.step, height: proxy.size.height)
+                                .frame(width: slice.width, height: proxy.size.height)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(railStyle(ownerID: ownerID, column: column))
+                        .offset(x: slice.left)
                         .accessibilityLabel(
                             tree.isBranchCollapsed(ownerID)
                                 ? Text("View replies")
                                 : Text("Collapse branch")
                         )
-                    } else {
-                        Color.clear.frame(width: CommentTreeMetrics.step, height: proxy.size.height)
                     }
                 }
             }
         }
-        .frame(width: width)
     }
 
     /// The tap target for a trunk: the stretch from its start to the bottom of the row, one rail wide.
     private func trunkTarget(_ trunk: CommentTreeTrunk, ownerID: String, label: String) -> some View {
         GeometryReader { proxy in
             let top = trunk.startY(in: proxy.size.height)
+            let slice = railSlice(trunk.column)
             Button {
                 tapBranch(ownerID)
             } label: {
-                Color.clear.contentShape(Rectangle())
+                Color.clear
+                    .frame(width: slice.width, height: max(proxy.size.height - top, 0))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(railStyle(ownerID: ownerID, column: trunk.column))
-            .frame(width: CommentTreeMetrics.step, height: max(proxy.size.height - top, 0))
-            .offset(x: CommentTreeMetrics.railX(trunk.column) - CommentTreeMetrics.step / 2, y: top)
+            .offset(x: slice.left, y: top)
             .accessibilityLabel(label)
         }
     }
@@ -340,24 +351,18 @@ struct CommentThreadView: View {
 
     private func toggleThread() {
         tree.pressedRail = nil
-        guard isThreadExpanded else {
+        if isThreadExpanded {
+            // Folding animates exactly as a reply branch does. The scroll to this comment is set in
+            // the same transaction, so the offset matches the content once the replies have left.
+            withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+                tree.setThread(comment.id, expanded: false)
+                scrollToFoldedRow(CommentTreeMetrics.threadScrollID(comment.id))
+            }
+        } else {
             withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
                 tree.setThread(comment.id, expanded: true)
             }
             Task { await model.loadReplies(for: comment) }
-            return
-        }
-        // A thread can hold hundreds of replies, and folding it removes all of them at once.
-        // Animating that removal slides every row below the thread up through the viewport while the
-        // lazy stack keeps inserting and removing rows as they travel, so the list smears. The scroll
-        // back to this comment has to commit in the same transaction too, because once the rows are
-        // gone the old offset sits outside the shorter content. Fold the thread instantly instead. A
-        // reply's own branch keeps its animated fold, because those rows are few and already on screen.
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            tree.setThread(comment.id, expanded: false)
-            scrollToFoldedRow(CommentTreeMetrics.threadScrollID(comment.id))
         }
     }
 

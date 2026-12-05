@@ -1,11 +1,12 @@
 import SwiftUI
+import UIKit
 
 /// How a row's parent elbow meets the row.
 enum CommentTreeElbow {
     case none
     /// At a height measured from the top of the row.
     case at(CGFloat)
-    /// At the vertical centre of the row, for a row whose text is the only thing to meet.
+    /// At the vertical centre of the row.
     case rowCentre
 }
 
@@ -13,8 +14,8 @@ enum CommentTreeElbow {
 enum CommentTreeTrunkStart {
     /// At a height measured from the top of the row.
     case y(CGFloat)
-    /// Just under the row's content, that is, the bottom of the row less its padding. Used when
-    /// there is no avatar to hang the trunk from.
+    /// A distance above the bottom edge of the row. Used without avatars, where the trunk hangs from
+    /// the thumbs-up row.
     case contentBottom(inset: CGFloat)
 }
 
@@ -36,6 +37,8 @@ struct CommentTreeTrunk {
 
 /// Everything one row needs to draw its rails. Plain values only, so the drawing never reads the comment.
 struct CommentTreeRailSpec {
+    /// Where the rails sit for the current avatar setting.
+    var geometry: CommentTreeGeometry
     /// Distance from the row's leading edge to its text. The elbow stops just short of it.
     var indentWidth: CGFloat = 0
     var ancestorContinues: [Bool] = []
@@ -54,10 +57,19 @@ struct CommentTreeRailSpec {
 /// height to draw into, even inside a lazy stack, and butt caps meet the neighbouring row exactly.
 @available(iOS 17.0, *)
 struct CommentTreeRails: View {
-    /// One line weight and colour set for every rail, so the trunk and the branch lines match.
     static let lineWidth: CGFloat = 1
-    static let lineColor = Color.primary.opacity(0.35)
-    static let highlightedLineColor = Color.primary.opacity(0.85)
+    /// Opaque, not translucent. Where two rails meet or overlap, translucent strokes stack their alpha
+    /// and the join reads as a heavier line. Opaque strokes draw to the same colour wherever they sit.
+    static let lineColor = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(white: 0.35, alpha: 1)
+            : UIColor(white: 0.65, alpha: 1)
+    })
+    static let highlightedLineColor = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(white: 0.85, alpha: 1)
+            : UIColor(white: 0.15, alpha: 1)
+    })
     /// Radius of the elbow, and the gap left between its end and the text.
     private static let cornerRadius: CGFloat = 12
     private static let armGap: CGFloat = 4
@@ -70,8 +82,6 @@ struct CommentTreeRails: View {
                 CommentTreeRailShape(
                     spec: spec,
                     onlyColumn: nil,
-                    firstRailX: CommentTreeMetrics.firstRailX,
-                    step: CommentTreeMetrics.step,
                     cornerRadius: Self.cornerRadius,
                     armGap: Self.armGap
                 )
@@ -81,8 +91,6 @@ struct CommentTreeRails: View {
                     CommentTreeRailShape(
                         spec: spec,
                         onlyColumn: column,
-                        firstRailX: CommentTreeMetrics.firstRailX,
-                        step: CommentTreeMetrics.step,
                         cornerRadius: Self.cornerRadius,
                         armGap: Self.armGap
                     )
@@ -91,7 +99,7 @@ struct CommentTreeRails: View {
 
                 if let trunk = spec.trunk {
                     CommentTreeTrunkShape(
-                        x: CommentTreeMetrics.railX(trunk.column),
+                        x: spec.geometry.railX(trunk.column),
                         startY: trunk.startY(in: proxy.size.height)
                     )
                     .stroke(
@@ -118,8 +126,6 @@ private struct CommentTreeRailShape: Shape {
     let spec: CommentTreeRailSpec
     /// Draw only this column. nil draws every column.
     let onlyColumn: Int?
-    let firstRailX: CGFloat
-    let step: CGFloat
     let cornerRadius: CGFloat
     let armGap: CGFloat
 
@@ -128,7 +134,7 @@ private struct CommentTreeRailShape: Shape {
         let height = rect.height
         guard height > 0.5 else { return path }
 
-        func x(_ column: Int) -> CGFloat { firstRailX + CGFloat(column) * step }
+        let geometry = spec.geometry
         func includes(_ column: Int) -> Bool { onlyColumn == nil || onlyColumn == column }
 
         // An ancestor rail passes straight through the row, but only while that ancestor still has a
@@ -137,12 +143,13 @@ private struct CommentTreeRailShape: Shape {
         let ancestorLimit = spec.parentColumn ?? Int.max
         for (column, continues) in spec.ancestorContinues.enumerated()
         where continues && column < ancestorLimit && includes(column) {
-            path.move(to: CGPoint(x: x(column), y: 0))
-            path.addLine(to: CGPoint(x: x(column), y: height))
+            let x = geometry.railX(column)
+            path.move(to: CGPoint(x: x, y: 0))
+            path.addLine(to: CGPoint(x: x, y: height))
         }
 
         guard let parentColumn = spec.parentColumn, includes(parentColumn) else { return path }
-        let parentX = x(parentColumn)
+        let parentX = geometry.railX(parentColumn)
         let armEndX = spec.indentWidth - armGap
         let travel = armEndX - parentX
 

@@ -12,6 +12,8 @@ struct CommentRow: View {
     /// Line height of the author row. The tree uses it to centre the elbow on the handle when
     /// commenter photos are hidden and there is no avatar to aim at.
     static let authorLineHeight: CGFloat = 16
+    /// Fixed width of the thumbs-up icon, so its centre is known and the trunk can hang from it.
+    static let likeIconWidth: CGFloat = 16
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let comment: Comment
@@ -78,6 +80,7 @@ struct CommentRow: View {
                     // without a wide empty gap beside single-digit likes.
                     HStack(spacing: 4) {
                         Image(systemName: "hand.thumbsup")
+                            .frame(width: Self.likeIconWidth)
                         Text(verbatim: Video.compactNumber(comment.likeCount))
                             .monospacedDigit()
                             .frame(minWidth: 22, alignment: .leading)

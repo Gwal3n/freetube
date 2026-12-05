@@ -1,7 +1,6 @@
 import Foundation
 
-/// Geometry shared by the comment tree. Every rail, elbow and tap target is placed from these
-/// values, so the rows and the lines drawn for them cannot drift apart.
+/// Constants shared by the comment tree, and the scroll anchors it registers.
 enum CommentTreeMetrics {
     /// Horizontal distance between adjacent rails. Wider than the reply avatar, so the circles of
     /// consecutive nesting levels keep a small gap.
@@ -13,51 +12,68 @@ enum CommentTreeMetrics {
     /// Vertical padding of a folded branch's label and of the "Load more replies" control.
     static let branchRowVerticalPadding: CGFloat = 8
 
-    /// Centre of the first rail, under the top-level avatar that every reply column steps from.
-    static var firstRailX: CGFloat { CommentRow.avatarSize(isReply: false) / 2 }
-
-    /// Centre of a rail column, measured from the tree's leading edge.
-    static func railX(_ column: Int) -> CGFloat {
-        firstRailX + CGFloat(column) * step
-    }
-
-    /// Distance from a row's leading edge to its text. For a reply, that is also its avatar's left edge.
-    static func indent(column: Int) -> CGFloat {
-        railX(column) - CommentRow.avatarSize(isReply: true) / 2
-    }
-
-    /// Leading edge of a folded branch's "View replies" label. With avatars shown it lines up with
-    /// the parent's text; with avatars hidden it sits one column in.
-    static func collapsedLabelIndent(depth: Int, showsAvatars: Bool) -> CGFloat {
-        let childIndent = indent(column: min(depth + 1, maxVisualDepth))
-        guard showsAvatars, depth < maxVisualDepth else { return childIndent }
-        return indent(column: depth) + CommentRow.avatarSize(isReply: true) + CommentRow.contentSpacing
-    }
-
-    /// Where a reply's elbow meets the row: the centre of its avatar, or of its author line when
-    /// avatars are hidden.
-    static func replyElbowY(showsAvatars: Bool) -> CGFloat {
-        showsAvatars
-            ? CommentRow.replyVerticalPadding + CommentRow.avatarSize(isReply: true) / 2
-            : CommentRow.replyVerticalPadding + CommentRow.authorLineHeight / 2
-    }
-
     /// Where the "Load more replies" elbow meets its row: the centre of its first line.
     static var continuationElbowY: CGFloat {
         branchRowVerticalPadding + CommentRow.authorLineHeight / 2
     }
 
-    /// Where a trunk starts below a parent's avatar, a few points under the circle.
-    static func trunkTopBelowAvatar(isReply: Bool) -> CGFloat {
-        isReply
-            ? CommentRow.replyVerticalPadding + CommentRow.avatarSize(isReply: true) + 2
-            : CommentRow.topLevelVerticalPadding + CommentRow.avatarSize(isReply: false) + 3
-    }
-
-    /// Stable scroll anchors. Threads and replies have separate namespaces, so a comment can never
+    /// Stable scroll anchors. Threads and replies keep separate namespaces, so a comment can never
     /// collide with itself.
     static func threadScrollID(_ commentID: String) -> String { "commentThread-\(commentID)" }
     static func replyScrollID(_ commentID: String) -> String { "commentReply-\(commentID)" }
+}
+
+/// Where the rails sit. They depend on what a row shows at its leading edge: the avatar when avatars
+/// are shown, the thumbs-up icon when they are not. A row's replies hang from that marker, so the
+/// marker's centre is where its rail runs.
+struct CommentTreeGeometry {
+    let showsAvatars: Bool
+
+    /// Offset from a row's leading edge to the centre of its marker.
+    private func marker(isReply: Bool) -> CGFloat {
+        showsAvatars
+            ? CommentRow.avatarSize(isReply: isReply) / 2
+            : CommentRow.likeIconWidth / 2
+    }
+
+    /// Centre of the rail a column carries. Column 0 is the top-level comment's own rail.
+    func railX(_ column: Int) -> CGFloat {
+        marker(isReply: false) + CGFloat(column) * CommentTreeMetrics.step
+    }
+
+    /// Distance from a reply's leading edge to its text. The reply's elbow stops just short of it.
+    func indent(column: Int) -> CGFloat {
+        railX(column) - marker(isReply: true)
+    }
+
+    /// Leading edge of a folded branch's label. With avatars it lines up with the parent's text;
+    /// without them it sits at the child indent.
+    func collapsedLabelIndent(depth: Int) -> CGFloat {
+        let childIndent = indent(column: min(depth + 1, CommentTreeMetrics.maxVisualDepth))
+        guard showsAvatars, depth < CommentTreeMetrics.maxVisualDepth else { return childIndent }
+        return indent(column: depth) + CommentRow.avatarSize(isReply: true) + CommentRow.contentSpacing
+    }
+
+    /// Where a reply's elbow meets its row: the avatar's centre, or the author line's when avatars
+    /// are hidden.
+    var replyElbowY: CGFloat {
+        showsAvatars
+            ? CommentRow.replyVerticalPadding + CommentRow.avatarSize(isReply: true) / 2
+            : CommentRow.replyVerticalPadding + CommentRow.authorLineHeight / 2
+    }
+
+    /// Where a row's trunk starts. Below the avatar it hangs from the avatar's edge. Without avatars
+    /// it starts a few points under the thumbs-up row, so it reads as coming from the icon.
+    func trunkStart(isReply: Bool) -> CommentTreeTrunkStart {
+        if showsAvatars {
+            return .y(
+                isReply
+                    ? CommentRow.replyVerticalPadding + CommentRow.avatarSize(isReply: true) + 2
+                    : CommentRow.topLevelVerticalPadding + CommentRow.avatarSize(isReply: false) + 3
+            )
+        }
+        return .contentBottom(inset: isReply ? 2 : 6)
+    }
 }
 
 /// The rail under the finger: the thread it belongs to, the comment that owns it, and its column.
@@ -113,7 +129,7 @@ struct CommentTreeRow: Identifiable {
 }
 
 /// Builds the display order of one comment's reply tree. Pure: no views, so the structure can be
-/// reasoned about, and tested, apart from the drawing.
+/// reasoned about apart from the drawing.
 enum CommentTreeLayout {
     /// Rebuilds a conservative tree from the leading `@mention` of each reply, because the endpoint
     /// returns a flat array, then emits every child directly beneath its parent. Nothing here
