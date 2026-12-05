@@ -89,7 +89,7 @@ struct SponsorBlockTimeline: View {
                     .accessibilityLabel("Current chapter, \(currentChapter.title)")
                 }
                 Spacer()
-                Text(verbatim: format(duration))
+                Text(verbatim: durationText(duration))
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white)
@@ -183,7 +183,7 @@ struct SponsorBlockTimeline: View {
         .sensoryFeedback(.selection, trigger: chapterHapticTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Playback position")
-        .accessibilityValue("\(format(displayedTime)) of \(format(duration))")
+        .accessibilityValue("\(format(displayedTime)) of \(durationText(duration))")
         .accessibilityAdjustableAction { direction in
             let delta: TimeInterval = direction == .increment ? 10 : -10
             onSeek(min(max(elapsed + delta, 0), duration))
@@ -253,8 +253,17 @@ struct SponsorBlockTimeline: View {
     }
 
     private func format(_ value: TimeInterval) -> String {
+        label(for: value, rounds: false)
+    }
+
+    /// The total rounds, so it matches the length the rows and YouTube show.
+    private func durationText(_ value: TimeInterval) -> String {
+        label(for: value, rounds: true)
+    }
+
+    private func label(for value: TimeInterval, rounds: Bool) -> String {
         guard value.isFinite, value >= 0 else { return "0:00" }
-        let total = Int(value)
+        let total = max(0, Int(rounds ? value.rounded() : value))
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         let seconds = total % 60

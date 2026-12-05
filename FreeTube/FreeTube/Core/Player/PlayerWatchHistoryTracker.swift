@@ -112,6 +112,8 @@ final class PlayerWatchHistoryTracker {
               duration > 0 else { return }
         guard hasQualifiedForHistory(duration: duration) else { return }
 
+        let knownDuration = video.duration.flatMap { $0 > 0 ? $0 : nil } ?? duration
+
         if recordedVideoID != video.id {
             recordedVideoID = video.id
             lastProgressSaveAt = Date()
@@ -125,7 +127,7 @@ final class PlayerWatchHistoryTracker {
                     channelID: video.channelID,
                     thumbnailURL: video.thumbnailURL,
                     position: elapsed,
-                    duration: duration,
+                    duration: knownDuration,
                     saveProgress: recordsProgress,
                     playlistID: playlist?.id,
                     playlistTitle: playlist?.title,
@@ -147,7 +149,7 @@ final class PlayerWatchHistoryTracker {
             await PersistenceWriter.shared.updateWatchProgress(
                 videoID: video.id,
                 position: elapsed,
-                duration: duration,
+                duration: knownDuration,
                 notifyObservers: force
             )
         }

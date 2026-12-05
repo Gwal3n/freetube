@@ -171,7 +171,7 @@ struct DownloadedVideoRow<MenuContent: View>: View {
 
     private func durationText(_ seconds: TimeInterval) -> String {
         guard seconds.isFinite, seconds > 0 else { return "" }
-        let total = Int(seconds)
+        let total = max(0, Int(seconds.rounded()))
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         let remainingSeconds = total % 60

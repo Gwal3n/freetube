@@ -153,7 +153,7 @@ struct PlayerFeedbackOverlays: View {
     /// preview from shifting as the clock ticks.
     private var timeLabelClearance: CGFloat {
         let duration = max(player.duration.isFinite ? player.duration : 0, 0)
-        let total = Int(duration)
+        let total = max(0, Int(duration.rounded()))
         let label = total >= 3600
             ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
             : String(format: "%d:%02d", total / 60, total % 60)
