@@ -125,8 +125,8 @@ final class PlayerStateManager {
     var chapterListPresented: Bool = false
     /// Live chat sheet/sidebar; same presentation ownership as chapters.
     var liveChatPresented: Bool = false
-    /// Comment / live-chat author preview sheet seed. Presented by `FullScreenPlayer`.
-    var channelPreviewRequest: ChannelPreviewRequest?
+    /// The one sheet the expanded player is showing. Presented by `FullScreenPlayer`.
+    var activeSheet: PlayerSheet?
     /// Survives sheet dismiss for the current video so reopening does not bootstrap again.
     @ObservationIgnored private var liveChatSession: LiveChatViewModel?
     /// Current bottom edge of the *visible* video surface in expanded-player coordinates. A
@@ -159,11 +159,11 @@ final class PlayerStateManager {
     func presentChannelPreview(id: String, name: String, thumbnailURL: URL? = nil) {
         let trimmedID = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedID.isEmpty else { return }
-        channelPreviewRequest = ChannelPreviewRequest(
+        activeSheet = .channelPreview(ChannelPreviewRequest(
             id: trimmedID,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             thumbnailURL: thumbnailURL
-        )
+        ))
     }
 
     /// Returns the in-memory chat session for `videoID`, creating it on first use.
@@ -811,7 +811,7 @@ final class PlayerStateManager {
         clearSponsorBlockState()
         clearChapterState()
         clearLiveChatSession()
-        channelPreviewRequest = nil
+        activeSheet = nil
         storyboard = nil
         captionTracks = []
         recommendations.resetPager()

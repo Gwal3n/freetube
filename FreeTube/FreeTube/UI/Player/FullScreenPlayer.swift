@@ -36,13 +36,7 @@ struct FullScreenPlayer: View {
     @State private var controlsVisibility = PlayerControlsVisibilityModel()
     @State private var actionsModel = PlayerActionsModel()
     @State private var captionsModel = PlayerCaptionsModel()
-    @State private var isTranscriptPresented = false
-    @State private var isPlaybackDetailsPresented = false
     @State private var savedMomentFeedbackCount = 0
-    /// File URL the user wants to hand off to another app via the system "Open in…" share sheet.
-    /// Non-nil → present the activity controller; tapped row sets this, sheet dismissal clears it.
-    @State private var shareFileURL: URL?
-    @State private var saveToPlaylistVideo: Video?
     @State private var gestureSeekPreview: TimeInterval?
     @State private var gestureSeekFeedback: String?
     @State private var scrubberSeekPreview: TimeInterval?
@@ -514,46 +508,8 @@ struct FullScreenPlayer: View {
         // Presents UIActivityViewController for the "Open in…" menu action. Wrapping shareFileURL
         // in a `Binding<Bool>` that flips when the URL is set/cleared so the sheet lifecycle
         // matches the user's intent.
-        .sheet(isPresented: Binding(
-            get: { shareFileURL != nil },
-            set: { if !$0 { shareFileURL = nil } }
-        )) {
-            if let url = shareFileURL {
-                ActivityShareSheet(activityItems: [url])
-            }
-        }
-        .sheet(item: $saveToPlaylistVideo) { video in
-            AddToPlaylistSheet(video: video)
-        }
-        .sheet(isPresented: $isTranscriptPresented) {
-            if let video = player.currentVideo {
-                TranscriptScreen(
-                    video: video,
-                    captionsModel: captionsModel,
-                    onSeek: { player.seek(to: $0) },
-                    onCopyText: { UIPasteboard.general.string = $0 },
-                    onCopyTimestampLink: { time in
-                        UIPasteboard.general.string = video.youtubeShareURL(at: time)?.absoluteString
-                    },
-                    onSaveMoment: { time, label in
-                        guard SavedMomentStore.shared.add(video: video, time: time, label: label) != nil else {
-                            return false
-                        }
-                        savedMomentFeedbackCount &+= 1
-                        return true
-                    }
-                )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-            }
-        }
-        .sheet(isPresented: $isPlaybackDetailsPresented) {
-            PlayerPlaybackDetailsScreen()
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(item: Bindable(player).channelPreviewRequest) { request in
-            ChannelPreviewSheet(request: request)
+        .sheet(item: Bindable(player).activeSheet) { sheet in
+            playerSheetContent(sheet)
         }
         .confirmationDialog(
             "Delete downloaded video?",
@@ -575,7 +531,7 @@ struct FullScreenPlayer: View {
             await actionsModel.refreshPlaylistMembership(for: player.currentVideo?.id)
         }
         .onChange(of: player.currentVideo?.id, initial: true) { _, videoID in
-            isTranscriptPresented = false
+            player.activeSheet = nil
             captionsModel.reset(for: videoID)
             pendingCommentsCollapse = nil
             if player.activePlaylist == nil {
@@ -623,7 +579,7 @@ struct FullScreenPlayer: View {
                     player.playerHoldGestureActive = false
                 }
                 isFrameStepping = false
-                isTranscriptPresented = false
+                player.activeSheet = nil
                 swipeAdjustment.cancel()
                 portraitVideoFullscreen = false
                 isPlaylistPanelPresented = false
@@ -740,7 +696,7 @@ struct FullScreenPlayer: View {
                         player.setPlaybackQuality(quality)
                         showPlayerControls()
                     },
-                    onShowPlaybackDetails: { isPlaybackDetailsPresented = true },
+                    onShowPlaybackDetails: { player.activeSheet = .playbackDetails },
                     onToggleLoop: {
                         player.toggleLoopCurrentVideo()
                         showPlayerControls()
@@ -769,7 +725,7 @@ struct FullScreenPlayer: View {
                         showPlayerControls()
                     },
                     onShowTranscript: {
-                        isTranscriptPresented = true
+                        player.activeSheet = .transcript
                     }
                 )
             ),
@@ -1327,7 +1283,7 @@ struct FullScreenPlayer: View {
                 downloadedFileURL: downloadedFileURL
             ),
             onSaveToPlaylist: {
-                saveToPlaylistVideo = video
+                player.activeSheet = .addToPlaylist(video)
             },
             onCopyURL: {
                 if let videoURL {
@@ -1340,7 +1296,9 @@ struct FullScreenPlayer: View {
                 }
             },
             onShareDownloadedFile: {
-                shareFileURL = downloadedFileURL
+                if let url = downloadedFileURL {
+                    player.activeSheet = .shareFile(url)
+                }
             },
             onDownload: {
                 actionsModel.cancelOrDeleteDownload(video)
@@ -1416,17 +1374,56 @@ struct FullScreenPlayer: View {
         }
     }
 
+    /// Content for each `PlayerSheet`, kept beside the presentation so the cases stay in one place.
+    @ViewBuilder
+    private func playerSheetContent(_ sheet: PlayerSheet) -> some View {
+        switch sheet {
+        case .shareFile(let url):
+            ActivityShareSheet(activityItems: [url])
+        case .addToPlaylist(let video):
+            AddToPlaylistSheet(video: video)
+        case .transcript:
+            if let video = player.currentVideo {
+                TranscriptScreen(
+                    video: video,
+                    captionsModel: captionsModel,
+                    onSeek: { player.seek(to: $0) },
+                    onCopyText: { UIPasteboard.general.string = $0 },
+                    onCopyTimestampLink: { time in
+                        UIPasteboard.general.string = video.youtubeShareURL(at: time)?.absoluteString
+                    },
+                    onSaveMoment: { time, label in
+                        guard SavedMomentStore.shared.add(video: video, time: time, label: label) != nil else {
+                            return false
+                        }
+                        savedMomentFeedbackCount &+= 1
+                        return true
+                    }
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        case .playbackDetails:
+            PlayerPlaybackDetailsScreen()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        case .channelPreview(let request):
+            ChannelPreviewSheet(request: request)
+        }
+    }
+
     /// Collapse the expanded player, then push a destination. Completion is deadline-backed in
     /// `requestPlayerCollapse` so a stalled spring cannot freeze navigation.
     private func collapseForNavigation(_ navigate: @escaping () -> Void) {
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
             player.chapterListPresented = false
             player.liveChatPresented = false
-            player.channelPreviewRequest = nil
+            player.activeSheet = nil
             isPlaylistPanelPresented = false
         }
         player.requestPlayerCollapse(then: navigate)
     }
+
 
 }
 

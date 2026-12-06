@@ -188,7 +188,7 @@ struct ChannelPreviewSheet: View {
     private func openChannel() {
         let channelID = request.id
         dismiss()
-        player.channelPreviewRequest = nil
+        player.activeSheet = nil
         AppLog(subsystem: "com.leshko.freetube", category: "Navigation")
             .info("Channel preview opening channel; collapsing player")
         player.requestPlayerCollapse {

@@ -559,7 +559,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     private func animateCollapse(in size: CGSize) {
         player.chapterListPresented = false
         player.liveChatPresented = false
-        player.channelPreviewRequest = nil
+        player.activeSheet = nil
         guard !reduceMotion else {
             player.fullScreenPresented = false
             presentationTranslation = 0
