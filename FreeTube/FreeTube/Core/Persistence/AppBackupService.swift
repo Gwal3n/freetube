@@ -111,7 +111,11 @@ final class AppBackupService {
         for item in (try? context.fetch(FetchDescriptor<FavoriteVideo>())) ?? [] { context.delete(item) }
         for item in (try? context.fetch(FetchDescriptor<FavoritePlaylist>())) ?? [] { context.delete(item) }
         try? context.save()
-        for item in backup.searchHistory { context.insert(SearchHistoryEntry(query: item.query, searchedAt: item.searchedAt)) }
+        // Backups from before the key existed can hold case-only duplicates; keep the first.
+        var seenSearchKeys = Set<String>()
+        for item in backup.searchHistory where seenSearchKeys.insert(SearchHistoryEntry.key(for: item.query)).inserted {
+            context.insert(SearchHistoryEntry(query: item.query, searchedAt: item.searchedAt))
+        }
         for item in backup.favoriteVideos {
             context.insert(FavoriteVideo(videoID: item.videoID, title: item.title, channelName: item.channelName, thumbnailURL: item.thumbnailURL, savedAt: item.savedAt))
         }

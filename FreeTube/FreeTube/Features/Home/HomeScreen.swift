@@ -157,7 +157,8 @@ struct HomeScreen: View {
         // has reopened to edit a different query.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         if UserPreferences().recordsSearchHistory {
-            if let existing = history.first(where: { $0.query == trimmed }) {
+            if let existing = history.first(where: { $0.key == SearchHistoryEntry.key(for: trimmed) }) {
+                existing.query = trimmed
                 existing.searchedAt = .now
             } else {
                 modelContext.insert(SearchHistoryEntry(query: trimmed))
