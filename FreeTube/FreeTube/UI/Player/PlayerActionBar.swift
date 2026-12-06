@@ -28,6 +28,7 @@ struct PlayerActionBar: View {
     @AppStorage("showPlayerShareButton") private var showShareButton = true
     @AppStorage("showPlayerDownloadButton") private var showDownloadButton = true
     @State private var savedMomentStore = SavedMomentStore.shared
+    @State private var subscriptions = LocalSubscriptionStore.shared
     /// Owned here so starting a download can swap the toolbar control without destroying the sheet.
     @State private var showingDownloadDetails = false
 
@@ -35,9 +36,32 @@ struct PlayerActionBar: View {
         isSavedToPlaylist || savedMomentStore.hasMoments(for: video.id)
     }
 
+    private var canSubscribe: Bool {
+        let channelID = video.channelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !channelID.isEmpty && !channelID.hasPrefix("fetch-")
+    }
+
+    private var isSubscribed: Bool {
+        subscriptions.contains(video.channelID)
+    }
+
     var body: some View {
-        if showSaveButton || showShareButton || showDownloadButton {
+        if showSaveButton || showShareButton || showDownloadButton || canSubscribe {
             HStack(spacing: 4) {
+                if canSubscribe {
+                    Button(action: toggleSubscription) {
+                        actionGlyph(isSubscribed ? "bell.fill" : "bell", height: 20)
+                            .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
+                            .contentShape(Rectangle())
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(ResponsiveButtonStyle())
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel(isSubscribed
+                        ? "Unsubscribe from \(video.channelName)"
+                        : "Subscribe to \(video.channelName)")
+                }
+
                 if showSaveButton {
                     Button(action: onSaveToPlaylist) {
                         actionGlyph(isSaved ? "bookmark.fill" : "bookmark", height: 20)
