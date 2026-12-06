@@ -216,6 +216,35 @@ final class SubscriptionFeedViewModel {
         log.info("Updated cached view counts for \(changes.count, privacy: .public) feed videos")
     }
 
+    /// Retries only the channels whose refresh failed. Feed membership, pagination and row order
+    /// stay as they are, and the warning keeps whichever channels still fail.
+    func retryFailedChannels() async {
+        let channels = failedChannels
+        guard !channels.isEmpty, !isRefreshing else { return }
+        isRefreshing = true
+        showsRefreshProgress = true
+        refreshedChannels = 0
+        refreshChannelCount = channels.count
+        let result = await service.refresh(subscriptions: channels) { [weak self] completed, total in
+            await self?.updateRetryProgress(completed: completed, total: total)
+        }
+        guard !Task.isCancelled else {
+            isRefreshing = false
+            showsRefreshProgress = false
+            refreshedChannels = 0
+            refreshChannelCount = 0
+            return
+        }
+        failedChannels = result.failedChannels
+        isRefreshWarningDismissed = result.failedChannels.isEmpty
+        // Reload the cached rows so videos from the retried channels appear. Pagination is kept, so
+        // the reader stays where they were in the feed.
+        await loadCache()
+        isRefreshing = false
+        showsRefreshProgress = false
+        log.info("Feed retry completed: channels=\(result.succeeded, privacy: .public)/\(channels.count, privacy: .public), failed=\(result.failedChannels.count, privacy: .public)")
+    }
+
     func cancelRefresh() {
         guard isRefreshing else { return }
         activeRefreshID = nil
@@ -234,6 +263,12 @@ final class SubscriptionFeedViewModel {
 
     private func updateRefreshProgress(completed: Int, total: Int, for refreshID: UUID) {
         guard activeRefreshID == refreshID else { return }
+        refreshedChannels = completed
+        refreshChannelCount = total
+    }
+
+    private func updateRetryProgress(completed: Int, total: Int) {
+        guard isRefreshing else { return }
         refreshedChannels = completed
         refreshChannelCount = total
     }

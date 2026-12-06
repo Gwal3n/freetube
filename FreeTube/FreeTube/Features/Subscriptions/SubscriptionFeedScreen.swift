@@ -454,17 +454,39 @@ struct SubscriptionFeedScreen: View {
                         .appFont(.footnote)
                         .foregroundStyle(.secondary)
                 } else if model.failedChannelCount > 1 {
-                    DisclosureGroup("Affected channels", isExpanded: $failedChannelsExpanded) {
+                    Button {
+                        failedChannelsExpanded.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Affected channels")
+                            Image(systemName: failedChannelsExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .appFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if failedChannelsExpanded {
                         ForEach(model.failedChannels) { channel in
                             Text(verbatim: channel.name)
                                 .appFont(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .appFont(.footnote)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !model.isRefreshing {
+                Button("Try Again") {
+                    Task { await model.retryFailedChannels() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .appFont(.footnote)
+                .fixedSize()
+                .accessibilityHint("Retries only the channels that failed")
+            }
             Button {
                 model.dismissRefreshWarning()
             } label: {
