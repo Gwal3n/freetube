@@ -127,8 +127,6 @@ final class PlayerStateManager {
     var liveChatPresented: Bool = false
     /// The one sheet the expanded player is showing. Presented by `FullScreenPlayer`.
     var activeSheet: PlayerSheet?
-    /// Survives sheet dismiss for the current video so reopening does not bootstrap again.
-    @ObservationIgnored private var liveChatSession: LiveChatViewModel?
     /// Current bottom edge of the *visible* video surface in expanded-player coordinates. A
     /// raised playlist panel can cover part of the video; its scroll must never collapse the
     /// player even when the gesture begins within the video's original frame.
@@ -166,19 +164,8 @@ final class PlayerStateManager {
         ))
     }
 
-    /// Returns the in-memory chat session for `videoID`, creating it on first use.
-    func liveChatSession(for videoID: String) -> LiveChatViewModel {
-        if let liveChatSession, liveChatSession.videoID == videoID {
-            return liveChatSession
-        }
-        let session = LiveChatViewModel(videoID: videoID)
-        liveChatSession = session
-        return session
-    }
-
     func clearLiveChatSession() {
-        liveChatSession?.stopPolling()
-        liveChatSession = nil
+        LiveChatStore.shared.clear()
         liveChatPresented = false
     }
 

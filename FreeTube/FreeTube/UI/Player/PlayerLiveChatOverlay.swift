@@ -5,6 +5,7 @@ import SwiftUI
 struct PlayerLiveChatOverlay: View {
     @Environment(PlayerStateManager.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var model: LiveChatViewModel?
 
     let videoID: String
     let isLandscape: Bool
@@ -12,17 +13,27 @@ struct PlayerLiveChatOverlay: View {
     let expansionTravel: CGFloat
 
     var body: some View {
-        LiveChatPanel(
-            model: player.liveChatSession(for: videoID),
-            isLandscape: isLandscape,
-            expansionProgress: $expansionProgress,
-            expansionTravel: expansionTravel,
-            onDismiss: {
-                withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                    player.liveChatPresented = false
-                    expansionProgress = 0
-                }
+        Group {
+            if let model {
+                LiveChatPanel(
+                    model: model,
+                    isLandscape: isLandscape,
+                    expansionProgress: $expansionProgress,
+                    expansionTravel: expansionTravel,
+                    onDismiss: {
+                        withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+                            player.liveChatPresented = false
+                            expansionProgress = 0
+                        }
+                    }
+                )
             }
-        )
+        }
+        .task(id: videoID) {
+            let session = LiveChatStore.shared.session(for: videoID)
+            model = session
+            session.startPolling()
+        }
+        .onDisappear { LiveChatStore.shared.stopPolling() }
     }
 }
