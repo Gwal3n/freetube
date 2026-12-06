@@ -17,10 +17,9 @@ struct PlayerMetadataHeader<Actions: View>: View {
     let actions: Actions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appFontPreset) private var fontPreset
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sponsorBlockColorOverridesJSON") private var sponsorBlockColorOverridesJSON = "{}"
     @State private var showingFullVideoDescription = false
-    @State private var subscriptions = LocalSubscriptionStore.shared
+    @State private var metadata = ChannelPreviewMetadataStore.shared
     @ScaledMetric(relativeTo: .title3) private var titleLineHeight: CGFloat = 25
     private static var avatarSize: CGFloat { 44 }
 
@@ -106,16 +105,10 @@ struct PlayerMetadataHeader<Actions: View>: View {
                     }
                 }
 
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        channelControl
-                        Spacer(minLength: 4)
-                        actions
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        channelControl
-                        actions
-                    }
+                HStack(alignment: .center, spacing: 8) {
+                    channelControl
+                    Spacer(minLength: 4)
+                    actions
                 }
             }
             .padding(.horizontal)
@@ -197,7 +190,7 @@ struct PlayerMetadataHeader<Actions: View>: View {
                     Button(action: onOpenChannel) {
                         Text(video.channelName)
                             .appFont(.subheadline, weight: .medium)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                            .lineLimit(1)
                             .multilineTextAlignment(.leading)
                             .contentShape(Rectangle())
                     }
@@ -206,15 +199,46 @@ struct PlayerMetadataHeader<Actions: View>: View {
                 } else {
                     Text(video.channelName)
                         .appFont(.subheadline, weight: .medium)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .lineLimit(1)
                 }
-                if canSubscribe {
-                    subscribeButton
+
+                if let subscriberText {
+                    Text(verbatim: subscriberText)
+                        .appFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: Self.avatarSize)
+        .task(id: video.channelID) {
+            guard canOpenChannel, !video.channelID.hasPrefix("fetch-") else { return }
+            await metadata.loadIfNeeded(for: channelSeed)
+        }
+    }
+
+    private var channelSeed: Channel {
+        Channel(
+            id: video.channelID,
+            name: video.channelName,
+            handle: nil,
+            thumbnailURL: video.channelThumbnailURL,
+            bannerURL: nil,
+            subscriberCount: nil,
+            videoCount: nil,
+            isSubscribed: LocalSubscriptionStore.containsPersisted(video.channelID),
+            descriptionText: nil
+        )
+    }
+
+    private var subscriberText: String? {
+        guard let count = metadata.enriched(channelSeed).subscriberCount, count >= 0 else {
+            return nil
+        }
+        return count == 1
+            ? String(localized: "1 subscriber")
+            : String(localized: "\(Video.compactNumber(count)) subscribers")
     }
 
     private var channelAvatar: some View {
@@ -226,48 +250,5 @@ struct PlayerMetadataHeader<Actions: View>: View {
             .scaledToFill()
             .frame(width: Self.avatarSize, height: Self.avatarSize)
             .clipShape(Circle())
-    }
-
-    private var canSubscribe: Bool {
-        let channelID = video.channelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !channelID.isEmpty && !channelID.hasPrefix("fetch-")
-    }
-
-    private var subscribeButton: some View {
-        let isSubscribed = subscriptions.contains(video.channelID)
-        return Button {
-            setSubscribed(!isSubscribed)
-        } label: {
-            Text(isSubscribed ? "Subscribed" : "Subscribe")
-                .appFont(.caption, weight: .semibold)
-                .foregroundStyle(isSubscribed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .animation(reduceMotion ? nil : InterfaceMotion.quick, value: isSubscribed)
-        .accessibilityLabel(isSubscribed
-            ? "Unsubscribe from \(video.channelName)"
-            : "Subscribe to \(video.channelName)")
-    }
-
-    private func setSubscribed(_ subscribed: Bool) {
-        guard subscribed else {
-            subscriptions.remove(channelID: video.channelID)
-            return
-        }
-        subscriptions.add(
-            Channel(
-                id: video.channelID,
-                name: video.channelName,
-                handle: nil,
-                thumbnailURL: video.channelThumbnailURL,
-                bannerURL: nil,
-                subscriberCount: nil,
-                videoCount: nil,
-                isSubscribed: true,
-                descriptionText: nil
-            )
-        )
     }
 }
