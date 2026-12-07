@@ -44,14 +44,19 @@ nonisolated final class LocalSubscriptionStore {
     static let shared = LocalSubscriptionStore()
 
     nonisolated private static let defaultsKey = "com.leshko.freetube.localSubscriptions.v1"
-    private(set) var subscriptions: [LocalSubscription] = []
+    private let lock = NSRecursiveLock()
+    private var storedSubscriptions: [LocalSubscription] = []
+
+    var subscriptions: [LocalSubscription] {
+        lock.withLock { storedSubscriptions }
+    }
 
     private init() {
-        subscriptions = Self.readPersisted()
+        storedSubscriptions = Self.readPersisted()
     }
 
     func contains(_ channelID: String) -> Bool {
-        subscriptions.contains { $0.id == channelID }
+        lock.withLock { storedSubscriptions.contains { $0.id == channelID } }
     }
 
     nonisolated static func containsPersisted(_ channelID: String) -> Bool {
@@ -69,31 +74,42 @@ nonisolated final class LocalSubscriptionStore {
     }
 
     func remove(channelID: String) {
-        let oldCount = subscriptions.count
-        subscriptions.removeAll { $0.id == channelID }
-        if subscriptions.count != oldCount {
-            LocalSubscriptionGroupStore.shared.removeChannel(channelID)
-            persist()
+        lock.withLock {
+            let oldCount = storedSubscriptions.count
+            storedSubscriptions.removeAll { $0.id == channelID }
+            if storedSubscriptions.count != oldCount {
+                LocalSubscriptionGroupStore.shared.removeChannel(channelID)
+                persist()
+            }
         }
     }
 
     func remove(at offsets: IndexSet) {
-        for index in offsets.sorted(by: >) where subscriptions.indices.contains(index) {
-            LocalSubscriptionGroupStore.shared.removeChannel(subscriptions[index].id)
-            subscriptions.remove(at: index)
+        lock.withLock {
+            for index in offsets.sorted(by: >) where storedSubscriptions.indices.contains(index) {
+                LocalSubscriptionGroupStore.shared.removeChannel(storedSubscriptions[index].id)
+                storedSubscriptions.remove(at: index)
+            }
+            persist()
         }
-        persist()
     }
 
     func removeAll() {
-        subscriptions.removeAll()
-        LocalSubscriptionGroupStore.shared.replaceAll(with: LocalSubscriptionGroupStore.shared.groups, validChannelIDs: [])
-        persist()
+        lock.withLock {
+            storedSubscriptions.removeAll()
+            LocalSubscriptionGroupStore.shared.replaceAll(
+                with: LocalSubscriptionGroupStore.shared.groups,
+                validChannelIDs: []
+            )
+            persist()
+        }
     }
 
     func replaceAll(with restored: [LocalSubscription]) {
-        subscriptions = restored
-        sortAndPersist()
+        lock.withLock {
+            storedSubscriptions = restored
+            sortAndPersist()
+        }
     }
 
     /// Imports YouTube/Google Takeout's subscription CSV format. Existing channels are updated,
@@ -140,12 +156,14 @@ nonisolated final class LocalSubscriptionStore {
     /// containing commas, quotes, or line breaks. The full JSON backup retains richer metadata.
     func exportCSV() -> Data {
         let header = "Channel Id,Channel Url,Channel Title\r\n"
-        let rows = subscriptions.map { subscription in
-            let url = subscription.channelURL?.absoluteString
-                ?? "https://www.youtube.com/channel/\(subscription.id)"
-            return [subscription.id, url, subscription.name]
-                .map(Self.escapedCSVField)
-                .joined(separator: ",")
+        let rows = lock.withLock {
+            storedSubscriptions.map { subscription in
+                let url = subscription.channelURL?.absoluteString
+                    ?? "https://www.youtube.com/channel/\(subscription.id)"
+                return [subscription.id, url, subscription.name]
+                    .map(Self.escapedCSVField)
+                    .joined(separator: ",")
+            }
         }
         return Data((header + rows.joined(separator: "\r\n") + (rows.isEmpty ? "" : "\r\n")).utf8)
     }
@@ -158,27 +176,31 @@ nonisolated final class LocalSubscriptionStore {
     }
 
     private func upsert(_ item: LocalSubscription, persistImmediately: Bool = true) {
-        if let index = subscriptions.firstIndex(where: { $0.id == item.id }) {
-            var merged = item
-            if merged.name == merged.id, subscriptions[index].name != subscriptions[index].id {
-                merged.name = subscriptions[index].name
+        lock.withLock {
+            if let index = storedSubscriptions.firstIndex(where: { $0.id == item.id }) {
+                var merged = item
+                if merged.name == merged.id, storedSubscriptions[index].name != storedSubscriptions[index].id {
+                    merged.name = storedSubscriptions[index].name
+                }
+                if merged.channelURL == nil { merged.channelURL = storedSubscriptions[index].channelURL }
+                if merged.thumbnailURL == nil { merged.thumbnailURL = storedSubscriptions[index].thumbnailURL }
+                storedSubscriptions[index] = merged
+            } else {
+                storedSubscriptions.append(item)
             }
-            if merged.channelURL == nil { merged.channelURL = subscriptions[index].channelURL }
-            if merged.thumbnailURL == nil { merged.thumbnailURL = subscriptions[index].thumbnailURL }
-            subscriptions[index] = merged
-        } else {
-            subscriptions.append(item)
+            if persistImmediately { sortAndPersist() }
         }
-        if persistImmediately { sortAndPersist() }
     }
 
     private func sortAndPersist() {
-        subscriptions.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        persist()
+        lock.withLock {
+            storedSubscriptions.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            persist()
+        }
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(subscriptions) else { return }
+        guard let data = try? JSONEncoder().encode(storedSubscriptions) else { return }
         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
     }
 

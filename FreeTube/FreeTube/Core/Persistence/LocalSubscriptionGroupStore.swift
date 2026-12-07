@@ -8,80 +8,97 @@ nonisolated final class LocalSubscriptionGroupStore {
     static let shared = LocalSubscriptionGroupStore()
 
     nonisolated private static let defaultsKey = "com.leshko.freetube.subscriptionGroups.v1"
-    private(set) var groups: [SubscriptionGroup] = []
+    private let lock = NSRecursiveLock()
+    private var storedGroups: [SubscriptionGroup] = []
+
+    var groups: [SubscriptionGroup] {
+        lock.withLock { storedGroups }
+    }
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
            let saved = try? JSONDecoder().decode([SubscriptionGroup].self, from: data) {
-            groups = saved
+            storedGroups = saved
         }
     }
 
     @discardableResult
     func add(name: String) -> Bool {
-        guard let name = validName(name) else { return false }
-        groups.append(SubscriptionGroup(id: UUID(), name: name, channelIDs: []))
-        persist()
-        return true
+        lock.withLock {
+            guard let name = validName(name) else { return false }
+            storedGroups.append(SubscriptionGroup(id: UUID(), name: name, channelIDs: []))
+            persist()
+            return true
+        }
     }
 
     @discardableResult
     func rename(id: UUID, to name: String) -> Bool {
-        guard let index = groups.firstIndex(where: { $0.id == id }),
-              let name = validName(name, excluding: id) else { return false }
-        groups[index].name = name
-        persist()
-        return true
+        lock.withLock {
+            guard let index = storedGroups.firstIndex(where: { $0.id == id }),
+                  let name = validName(name, excluding: id) else { return false }
+            storedGroups[index].name = name
+            persist()
+            return true
+        }
     }
 
     func remove(id: UUID) {
-        groups.removeAll { $0.id == id }
-        persist()
+        lock.withLock {
+            storedGroups.removeAll { $0.id == id }
+            persist()
+        }
     }
 
     func setMember(_ channelID: String, in groupID: UUID, isMember: Bool) {
-        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
-        if isMember {
-            groups[index].channelIDs.insert(channelID)
-        } else {
-            groups[index].channelIDs.remove(channelID)
+        lock.withLock {
+            guard let index = storedGroups.firstIndex(where: { $0.id == groupID }) else { return }
+            if isMember {
+                storedGroups[index].channelIDs.insert(channelID)
+            } else {
+                storedGroups[index].channelIDs.remove(channelID)
+            }
+            persist()
         }
-        persist()
     }
 
     func removeChannel(_ channelID: String) {
-        var changed = false
-        for index in groups.indices {
-            changed = groups[index].channelIDs.remove(channelID) != nil || changed
+        lock.withLock {
+            var changed = false
+            for index in storedGroups.indices {
+                changed = storedGroups[index].channelIDs.remove(channelID) != nil || changed
+            }
+            if changed { persist() }
         }
-        if changed { persist() }
     }
 
     func replaceAll(with restored: [SubscriptionGroup], validChannelIDs: Set<String>) {
-        var seen = Set<UUID>()
-        groups = restored.compactMap { group in
-            let name = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, seen.insert(group.id).inserted else { return nil }
-            return SubscriptionGroup(
-                id: group.id,
-                name: name,
-                channelIDs: group.channelIDs.intersection(validChannelIDs)
-            )
+        lock.withLock {
+            var seen = Set<UUID>()
+            storedGroups = restored.compactMap { group in
+                let name = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, seen.insert(group.id).inserted else { return nil }
+                return SubscriptionGroup(
+                    id: group.id,
+                    name: name,
+                    channelIDs: group.channelIDs.intersection(validChannelIDs)
+                )
+            }
+            persist()
         }
-        persist()
     }
 
     private func validName(_ rawName: String, excluding id: UUID? = nil) -> String? {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 60,
-              !groups.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+              !storedGroups.contains(where: { $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
             return nil
         }
         return name
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(groups) else { return }
+        guard let data = try? JSONEncoder().encode(storedGroups) else { return }
         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
     }
 }
