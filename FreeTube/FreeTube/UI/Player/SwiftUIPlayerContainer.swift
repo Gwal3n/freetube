@@ -510,9 +510,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     let uncoveredBottom = expandedTopInset + player.expandedPlayerSurfaceHeight
                     let startedOnUncoveredVideo = value.startLocation.y >= expandedTopInset
                         && value.startLocation.y < uncoveredBottom - 12
-                    let sideSheetPresented = player.playlistPanelPresented
-                        || player.chapterListPresented
-                        || player.liveChatPresented
+                    let sideSheetPresented = player.activePanel != nil
                     expandedDragCanCollapse = startedOnUncoveredVideo
                         || (!sideSheetPresented && player.playerPanelAtTop)
                 }
@@ -557,8 +555,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     }
 
     private func animateCollapse(in size: CGSize) {
-        player.chapterListPresented = false
-        player.liveChatPresented = false
+        player.activePanel = nil
         player.activeSheet = nil
         guard !reduceMotion else {
             player.fullScreenPresented = false

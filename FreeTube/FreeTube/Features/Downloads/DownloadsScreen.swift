@@ -29,9 +29,8 @@ struct DownloadsScreen: View {
     /// When non-nil, the user tapped delete on a single row — confirm before removing.
     @State private var pendingSingleDelete: SavedItem?
     @State private var pendingPlaylistRemovalID: String?
-    /// When non-nil, the user tapped "Open in…" on a row — present the system activity sheet.
-    @State private var shareFileURL: URL?
-    @State private var exportFileURL: URL?
+    /// The file sheet a row asked for: "Open in…" or "Save to Files".
+    @State private var activeDownloadSheet: DownloadSheet?
     @State private var showsPhotosSavedNotice = false
 
     /// What the user can sort by. `duration` reads each file's AVAsset at row-build time —
@@ -342,22 +341,12 @@ struct DownloadsScreen: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            // Presents UIActivityViewController for the per-row "Open in…" action. The bound bool
-            // mirrors `shareFileURL` so the sheet lifecycle matches user intent.
-            .sheet(isPresented: Binding(
-                get: { shareFileURL != nil },
-                set: { if !$0 { shareFileURL = nil } }
-            )) {
-                if let url = shareFileURL {
+            .sheet(item: $activeDownloadSheet) { sheet in
+                switch sheet {
+                case .share(let url):
                     ActivityShareSheet(activityItems: [url])
-                }
-            }
-            .sheet(isPresented: Binding(
-                get: { exportFileURL != nil },
-                set: { if !$0 { exportFileURL = nil } }
-            )) {
-                if let url = exportFileURL {
-                    DownloadedFileExportPicker(fileURL: url) { exportFileURL = nil }
+                case .export(let url):
+                    DownloadedFileExportPicker(fileURL: url) { activeDownloadSheet = nil }
                 }
             }
             .onChange(of: navigationRouter.downloads?.id, initial: true) { _, _ in
@@ -482,14 +471,13 @@ struct DownloadsScreen: View {
         }
         .disabled(model.isSavingToPhotos)
         Button {
-            exportFileURL = item.fileURL
+            activeDownloadSheet = .export(item.fileURL)
         } label: {
             Label("Save to Files", systemImage: "folder")
         }
         // ShareLink is unreliable for file:// URLs inside Menu — use Button + sheet.
         Button {
-            shareFileURL = item.fileURL
-        } label: {
+            activeDownloadSheet = .share(item.fileURL)        } label: {
             Label("Open in…", systemImage: "square.and.arrow.up")
         }
         // "Show in Finder" only renders on macOS runtimes (Designed-for-iPad-on-Mac

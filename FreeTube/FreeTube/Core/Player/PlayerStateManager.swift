@@ -120,18 +120,15 @@ final class PlayerStateManager {
     @ObservationIgnored var pendingLaunchSource: (videoID: String, frame: CGRect)?
     var miniPlayerVisible: Bool = false
     var fullScreenPresented: Bool = false
-    /// Shared with the SwiftUI presentation container so its global drag pauses while the chapter
-    /// panel owns vertical gestures.
-    var chapterListPresented: Bool = false
-    /// Live chat sheet/sidebar; same presentation ownership as chapters.
-    var liveChatPresented: Bool = false
+    /// Shared with the SwiftUI presentation container so its global drag pauses while a panel
+    /// owns vertical gestures.
+    var activePanel: PlayerPanel?
     /// The one sheet the expanded player is showing. Presented by `FullScreenPlayer`.
     var activeSheet: PlayerSheet?
     /// Current bottom edge of the *visible* video surface in expanded-player coordinates. A
     /// raised playlist panel can cover part of the video; its scroll must never collapse the
     /// player even when the gesture begins within the video's original frame.
     var expandedPlayerSurfaceHeight: CGFloat = 0
-    var playlistPanelPresented: Bool = false
     var playerPanelAtTop: Bool = true
     /// Disabled while the in-place portrait fullscreen mode owns the entire viewport.
     var playerPresentationGestureEnabled: Bool = true
@@ -166,7 +163,12 @@ final class PlayerStateManager {
 
     func clearLiveChatSession() {
         LiveChatStore.shared.clear()
-        liveChatPresented = false
+        if activePanel == .liveChat { activePanel = nil }
+    }
+
+    /// Opens a panel, or closes it when it is the one already open.
+    func togglePanel(_ panel: PlayerPanel) {
+        activePanel = activePanel == panel ? nil : panel
     }
 
     // MARK: - AVPlayer
@@ -808,9 +810,8 @@ final class PlayerStateManager {
         pause()
         miniPlayerVisible = false
         fullScreenPresented = false
-        chapterListPresented = false
+        activePanel = nil
         expandedPlayerSurfaceHeight = 0
-        playlistPanelPresented = false
         playerPanelAtTop = true
         playerPresentationGestureEnabled = true
         portraitPlayerFullscreenActive = false

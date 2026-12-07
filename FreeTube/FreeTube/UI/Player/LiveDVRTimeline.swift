@@ -37,7 +37,7 @@ struct LiveDVRTimeline: View {
                     // hides so only the label remains.
                     liveLabel(atLiveEdge: atLiveEdge)
                     if !atLiveEdge || dragTarget != nil || previewElapsed != nil {
-                        Text(verbatim: formatOffset(displayedOffset))
+                        Text(verbatim: PlaybackTime.offset(displayedOffset))
                             .monospacedDigit()
                             .foregroundStyle(.white)
                     }
@@ -90,7 +90,7 @@ struct LiveDVRTimeline: View {
             .accessibilityValue(
                 atLiveEdge
                     ? "At live edge"
-                    : "\(formatOffset(displayedOffset)) behind live"
+                    : "\(PlaybackTime.offset(displayedOffset)) behind live"
             )
             .accessibilityAdjustableAction { direction in
                 let delta: TimeInterval = direction == .increment ? 10 : -10
@@ -146,14 +146,5 @@ struct LiveDVRTimeline: View {
 
     private func time(at x: CGFloat, width: CGFloat, in range: ClosedRange<TimeInterval>) -> TimeInterval {
         range.lowerBound + Double(min(max(x / width, 0), 1)) * (range.upperBound - range.lowerBound)
-    }
-
-    private func formatOffset(_ seconds: TimeInterval) -> String {
-        let total = Int(max(0, seconds))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let remainder = total % 60
-        if hours > 0 { return String(format: "-%d:%02d:%02d", hours, minutes, remainder) }
-        return String(format: "-%d:%02d", minutes, remainder)
     }
 }

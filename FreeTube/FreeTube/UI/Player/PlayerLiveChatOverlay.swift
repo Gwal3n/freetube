@@ -22,7 +22,7 @@ struct PlayerLiveChatOverlay: View {
                     expansionTravel: expansionTravel,
                     onDismiss: {
                         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                            player.liveChatPresented = false
+                            player.activePanel = nil
                             expansionProgress = 0
                         }
                     }

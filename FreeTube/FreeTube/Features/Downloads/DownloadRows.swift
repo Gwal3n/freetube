@@ -107,7 +107,7 @@ struct DownloadedVideoRow<MenuContent: View>: View {
                 .frame(width: thumbnailSize.width, height: thumbnailSize.height)
                 .overlay(alignment: .bottomTrailing) {
                     if let duration = item.duration, duration.isFinite, duration > 0 {
-                        Text(durationText(duration))
+                        Text(PlaybackTime.length(duration))
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
@@ -167,15 +167,5 @@ struct DownloadedVideoRow<MenuContent: View>: View {
             MediaStyle.placeholderFill
                 .overlay { Image(systemName: "play.rectangle").foregroundStyle(.secondary) }
         }
-    }
-
-    private func durationText(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite, seconds > 0 else { return "" }
-        let total = max(0, Int(seconds.rounded()))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let remainingSeconds = total % 60
-        if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds) }
-        return String(format: "%d:%02d", minutes, remainingSeconds)
     }
 }

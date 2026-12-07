@@ -301,7 +301,7 @@ struct ChapterListPanel: View {
                     .font(.subheadline.weight(isCurrent ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                Text(verbatim: chapter.timeDescription ?? format(chapter.startTime))
+                Text(verbatim: chapter.timeDescription ?? PlaybackTime.position(chapter.startTime))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 if isCurrent {
@@ -345,15 +345,5 @@ struct ChapterListPanel: View {
             Image(systemName: "play.rectangle")
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func format(_ value: TimeInterval) -> String {
-        let total = max(0, Int(value))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let seconds = total % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
-            : String(format: "%d:%02d", minutes, seconds)
     }
 }

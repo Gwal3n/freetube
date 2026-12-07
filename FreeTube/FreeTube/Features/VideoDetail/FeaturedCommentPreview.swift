@@ -30,7 +30,7 @@ struct FeaturedCommentPreview: View {
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let timedVisible {
-                            Text(formattedTime(timedVisible.time))
+                            Text(PlaybackTime.position(timedVisible.time))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.tertiary)
                                 .fixedSize()
@@ -47,15 +47,5 @@ struct FeaturedCommentPreview: View {
             }
         }
         .animation(reduceMotion ? nil : InterfaceMotion.content, value: "\(revision)-\(timedVisible?.comment.id ?? excerpt)")
-    }
-
-    private func formattedTime(_ seconds: TimeInterval) -> String {
-        let value = Int(seconds)
-        let hours = value / 3600
-        let minutes = value / 60 % 60
-        let remaining = value % 60
-        return hours > 0
-            ? String(format: "%d:%02d:%02d", hours, minutes, remaining)
-            : String(format: "%d:%02d", minutes, remaining)
     }
 }

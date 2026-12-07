@@ -69,7 +69,7 @@ struct SponsorBlockTimeline: View {
         let sponsorColors = SponsorBlockColorPalette(json: sponsorBlockColorOverridesJSON)
         VStack(spacing: 4) {
             HStack(spacing: 7) {
-                Text(verbatim: format(elapsed))
+                Text(verbatim: PlaybackTime.position(elapsed))
                 if let currentChapter {
                     Button(action: onShowChapters) {
                         HStack(spacing: 4) {
@@ -89,7 +89,7 @@ struct SponsorBlockTimeline: View {
                     .accessibilityLabel("Current chapter, \(currentChapter.title)")
                 }
                 Spacer()
-                Text(verbatim: durationText(duration))
+                Text(verbatim: PlaybackTime.length(duration))
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white)
@@ -183,7 +183,7 @@ struct SponsorBlockTimeline: View {
         .sensoryFeedback(.selection, trigger: chapterHapticTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Playback position")
-        .accessibilityValue("\(format(displayedTime)) of \(durationText(duration))")
+        .accessibilityValue("\(PlaybackTime.position(displayedTime)) of \(PlaybackTime.length(duration))")
         .accessibilityAdjustableAction { direction in
             let delta: TimeInterval = direction == .increment ? 10 : -10
             onSeek(min(max(elapsed + delta, 0), duration))
@@ -250,25 +250,6 @@ struct SponsorBlockTimeline: View {
     private func fraction(for time: TimeInterval) -> CGFloat {
         guard duration.isFinite, duration > 0, time.isFinite else { return 0 }
         return CGFloat(min(max(time / duration, 0), 1))
-    }
-
-    private func format(_ value: TimeInterval) -> String {
-        label(for: value, rounds: false)
-    }
-
-    /// The total rounds, so it matches the length the rows and YouTube show.
-    private func durationText(_ value: TimeInterval) -> String {
-        label(for: value, rounds: true)
-    }
-
-    private func label(for value: TimeInterval, rounds: Bool) -> String {
-        guard value.isFinite, value >= 0 else { return "0:00" }
-        let total = max(0, Int(rounds ? value.rounded() : value))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let seconds = total % 60
-        if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, seconds) }
-        return String(format: "%d:%02d", minutes, seconds)
     }
 
 }

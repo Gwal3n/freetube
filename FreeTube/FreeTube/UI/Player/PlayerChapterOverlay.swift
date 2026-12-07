@@ -28,7 +28,7 @@ struct PlayerChapterOverlay: View {
             },
             onDismiss: {
                 withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                    player.chapterListPresented = false
+                    player.activePanel = nil
                 }
             }
         )

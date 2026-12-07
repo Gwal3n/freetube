@@ -114,16 +114,6 @@ struct AudioOnlySeekPreview: View {
     }
 }
 
-private func seekPreviewTimestamp(_ time: TimeInterval) -> String {
-    guard time.isFinite, time >= 0 else { return "0:00" }
-    let total = Int(time)
-    let hours = total / 3600
-    let minutes = (total % 3600) / 60
-    let seconds = total % 60
-    if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, seconds) }
-    return String(format: "%d:%02d", minutes, seconds)
-}
-
 /// The target time with its chapter beside it. The time never truncates; the chapter takes
 /// what is left of a row slightly wider than the tile and truncates there.
 private func seekPreviewTimeLabel(
@@ -133,7 +123,7 @@ private func seekPreviewTimeLabel(
     onWidthChange: @escaping (CGFloat) -> Void
 ) -> some View {
     HStack(spacing: 5) {
-        Text(verbatim: seekPreviewTimestamp(time))
+        Text(verbatim: PlaybackTime.position(time))
             .font(.subheadline.weight(.semibold).monospacedDigit())
             .fixedSize()
         if let chapterTitle, !chapterTitle.isEmpty {

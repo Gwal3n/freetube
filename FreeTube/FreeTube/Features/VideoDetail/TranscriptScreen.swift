@@ -47,7 +47,7 @@ struct TranscriptScreen: View {
                                 dismiss()
                             } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 16) {
-                                    Text(verbatim: timestamp(for: cue.startTime))
+                                    Text(verbatim: PlaybackTime.position(cue.startTime))
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                         .frame(minWidth: 48, alignment: .leading)
@@ -59,7 +59,7 @@ struct TranscriptScreen: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(Text(verbatim: "\(timestamp(for: cue.startTime)), \(cue.text)"))
+                            .accessibilityLabel(Text(verbatim: "\(PlaybackTime.position(cue.startTime)), \(cue.text)"))
                             .accessibilityHint("Jump to this point in the video")
                             .contextMenu {
                                 Button {
@@ -124,15 +124,5 @@ struct TranscriptScreen: View {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return captionsModel.cues }
         return captionsModel.cues.filter { $0.text.localizedStandardContains(query) }
-    }
-
-    private func timestamp(for seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.isFinite ? seconds : 0))
-        let minutes = total / 60
-        let remainder = total % 60
-        if minutes >= 60 {
-            return String(format: "%d:%02d:%02d", minutes / 60, minutes % 60, remainder)
-        }
-        return String(format: "%d:%02d", minutes, remainder)
     }
 }

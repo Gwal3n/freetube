@@ -8,17 +8,18 @@ struct PlayerPlaylistPresentation: View {
     let sidePanelWidth: CGFloat
     let isLandscape: Bool
     let usesPortraitFullscreen: Bool
-    @Binding var isPresented: Bool
     @Binding var expansion: CGFloat
     let onOpenPlaylist: (String) -> Void
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var isPresented: Bool { player.activePanel == .playlist }
+
     @ViewBuilder
     var body: some View {
         if player.activePlaylist != nil, !usesPortraitFullscreen,
-           !player.chapterListPresented, !player.liveChatPresented {
+           player.activePanel == nil || isPresented {
             let dockHeight = 60 + PlayerLayoutMetrics.safeAreaInsets.bottom
             let browserTop = surfaceHeight * (1 - expansion)
             PlayerPlaylistPanel(
@@ -28,15 +29,13 @@ struct PlayerPlaylistPresentation: View {
                 expansionTravel: surfaceHeight,
                 onOpen: {
                     withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                        player.chapterListPresented = false
-                        player.liveChatPresented = false
+                        player.activePanel = .playlist
                         expansion = 0
-                        isPresented = true
                     }
                 },
                 onDismiss: {
                     withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                        isPresented = false
+                        player.activePanel = nil
                         expansion = 0
                     }
                 },

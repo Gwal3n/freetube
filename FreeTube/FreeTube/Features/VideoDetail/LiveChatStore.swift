@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// Owns the one live-chat session, keyed by video. The player only sets
-/// `liveChatPresented`; asking for a session for another video replaces the old one and
-/// stopping polling keeps the session so reopening resumes without a new bootstrap.
+/// Owns the one live-chat session, keyed by video. The player only sets `activePanel`;
+/// asking for a session for another video replaces the old one and stopping polling keeps the
+/// session so reopening resumes without a new bootstrap.
 @available(iOS 17.0, *)
 @Observable
 @MainActor

@@ -7,7 +7,7 @@ struct LiveChatSection: View {
 
     @Environment(PlayerStateManager.self) private var player
 
-    private var isPresented: Bool { player.liveChatPresented }
+    private var isPresented: Bool { player.activePanel == .liveChat }
 
     var body: some View {
         Button(action: onOpen) {

@@ -54,10 +54,7 @@ struct FullScreenPlayer: View {
     @State private var pendingCommentsScrollIdle = false
     @State private var isUpNextExpanded = false
     @State private var upNextVisibleLimit = 5
-    @State private var isPlaylistPanelPresented = false
-    @State private var playlistPanelExpansion: CGFloat = 0
-    @State private var chapterPanelExpansion: CGFloat = 0
-    @State private var liveChatPanelExpansion: CGFloat = 0
+    @State private var panelExpansion: CGFloat = 0
     /// Portrait videos use an in-place fullscreen mode rather than rotating a tall source into a
     /// short landscape viewport. The same fullscreen control toggles this state back off.
     @State private var portraitVideoFullscreen = false
@@ -129,8 +126,7 @@ struct FullScreenPlayer: View {
                 isFloating: isFloating,
                 isLandscape: isLandscape,
                 usesPortraitFullscreen: usesPortraitFullscreen,
-                sidePanelPresented: player.chapterListPresented || player.liveChatPresented
-                    || isPlaylistPanelPresented,
+                sidePanelPresented: player.activePanel != nil,
                 panelScrollOffset: panelScrollOffset,
                 collapseProgress: collapseProgress,
                 controlsVisible: controlsVisibility.isVisible
@@ -329,22 +325,10 @@ struct FullScreenPlayer: View {
                 .onChange(of: surfaceHeight, initial: true) { _, _ in
                     publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
                 }
-                .onChange(of: playlistPanelExpansion) { _, _ in
+                .onChange(of: panelExpansion) { _, _ in
                     publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
                 }
-                .onChange(of: chapterPanelExpansion) { _, _ in
-                    publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
-                }
-                .onChange(of: liveChatPanelExpansion) { _, _ in
-                    publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
-                }
-                .onChange(of: isPlaylistPanelPresented) { _, _ in
-                    publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
-                }
-                .onChange(of: player.chapterListPresented) { _, _ in
-                    publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
-                }
-                .onChange(of: player.liveChatPresented) { _, _ in
+                .onChange(of: player.activePanel) { _, _ in
                     publishUncoveredVideoHeight(surfaceHeight: surfaceHeight)
                 }
                 .onDisappear { controlsVisibility.cancelAutoHide() }
@@ -366,8 +350,7 @@ struct FullScreenPlayer: View {
                     gestureSeekFeedback = nil
                     scrubberSeekPreview = nil
                     swipeAdjustment.cancel()
-                    player.chapterListPresented = false
-                    player.liveChatPresented = false
+                    player.activePanel = nil
                     portraitVideoFullscreen = false
                     fullscreenSwipeTranslation = 0
                     fullscreenSwipeIsVertical = nil
@@ -376,7 +359,7 @@ struct FullScreenPlayer: View {
                     // The playlist browser has its own scroll position. Leave the underlying
                     // details offset alone while it stays open so changing rows cannot make the
                     // video and browser boundary jump to the top between frames.
-                    if !isPlaylistPanelPresented {
+                    if player.activePanel != .playlist {
                         panelScrollOffset = 0
                         player.playerPanelAtTop = true
                     }
@@ -434,11 +417,11 @@ struct FullScreenPlayer: View {
             }
             .frame(width: proxy.size.width, alignment: .leading)
 
-            if !isFloating, player.chapterListPresented, !player.chapters.isEmpty, !usesPortraitFullscreen {
-                let chapterTop = surfaceHeight * (1 - chapterPanelExpansion)
+            if !isFloating, player.activePanel == .chapters, !player.chapters.isEmpty, !usesPortraitFullscreen {
+                let chapterTop = surfaceHeight * (1 - panelExpansion)
                 PlayerChapterOverlay(
                     isLandscape: isLandscape,
-                    expansionProgress: $chapterPanelExpansion,
+                    expansionProgress: $panelExpansion,
                     expansionTravel: surfaceHeight,
                     onInteraction: showPlayerControls
                 )
@@ -457,13 +440,13 @@ struct FullScreenPlayer: View {
                 .zIndex(5)
             }
 
-            if !isFloating, player.liveChatPresented, player.currentVideo?.isLive == true,
+            if !isFloating, player.activePanel == .liveChat, player.currentVideo?.isLive == true,
                let liveVideoID = player.currentVideo?.id, !usesPortraitFullscreen {
-                let chatTop = surfaceHeight * (1 - liveChatPanelExpansion)
+                let chatTop = surfaceHeight * (1 - panelExpansion)
                 PlayerLiveChatOverlay(
                     videoID: liveVideoID,
                     isLandscape: isLandscape,
-                    expansionProgress: $liveChatPanelExpansion,
+                    expansionProgress: $panelExpansion,
                     expansionTravel: surfaceHeight
                 )
                 .frame(
@@ -484,8 +467,7 @@ struct FullScreenPlayer: View {
                 sidePanelWidth: sidePanelWidth,
                 isLandscape: isLandscape,
                 usesPortraitFullscreen: usesPortraitFullscreen,
-                isPresented: $isPlaylistPanelPresented,
-                expansion: $playlistPanelExpansion,
+                expansion: $panelExpansion,
                 onOpenPlaylist: openPlaylist
             )
             .opacity(max(0, 1 - collapseProgress * 2.5))
@@ -505,9 +487,6 @@ struct FullScreenPlayer: View {
         }
         .statusBarHidden(portraitFullscreenActive)
         .sensoryFeedback(.success, trigger: savedMomentFeedbackCount)
-        // Presents UIActivityViewController for the "Open in…" menu action. Wrapping shareFileURL
-        // in a `Binding<Bool>` that flips when the URL is set/cleared so the sheet lifecycle
-        // matches the user's intent.
         .sheet(item: Bindable(player).activeSheet) { sheet in
             playerSheetContent(sheet)
         }
@@ -582,14 +561,13 @@ struct FullScreenPlayer: View {
                 player.activeSheet = nil
                 swipeAdjustment.cancel()
                 portraitVideoFullscreen = false
-                isPlaylistPanelPresented = false
-                playlistPanelExpansion = 0
+                player.activePanel = nil
+                panelExpansion = 0
             }
         }
         .onChange(of: player.activePlaylist?.id) { oldID, newID in
-            if oldID != newID {
-                isPlaylistPanelPresented = false
-                playlistPanelExpansion = 0
+            if oldID != newID, player.activePanel == .playlist {
+                player.activePanel = nil
             }
         }
         .onChange(of: portraitFullscreenActive, initial: true) { _, isActive in
@@ -615,20 +593,13 @@ struct FullScreenPlayer: View {
         .onChange(of: rightFullscreenSwipeActionRaw) { _, _ in
             swipeAdjustment.cancel()
         }
-        .onChange(of: isPlaylistPanelPresented) { _, isPresented in
-            player.playlistPanelPresented = isPresented
+        .onChange(of: player.activePanel) { _, panel in
             player.playerPresentationGestureEnabled = !portraitFullscreenActive
-            if !isPresented { playlistPanelExpansion = 0 }
-        }
-        .onChange(of: player.chapterListPresented) { _, isPresented in
-            if !isPresented { chapterPanelExpansion = 0 }
-        }
-        .onChange(of: player.liveChatPresented) { _, isPresented in
-            if !isPresented { liveChatPanelExpansion = 0 }
+            if panel == nil { panelExpansion = 0 }
         }
         .onChange(of: player.currentVideo?.id) { _, _ in
-            if player.liveChatPresented, player.currentVideo?.isLive != true {
-                player.liveChatPresented = false
+            if player.activePanel == .liveChat, player.currentVideo?.isLive != true {
+                player.activePanel = nil
             }
         }
         .onDisappear {
@@ -638,7 +609,7 @@ struct FullScreenPlayer: View {
             isShowingLiveHoldNotice = false
             player.playerPresentationGestureEnabled = true
             player.playerHoldGestureActive = false
-            player.playlistPanelPresented = false
+            player.activePanel = nil
             player.portraitPlayerFullscreenActive = false
         }
 
@@ -747,9 +718,7 @@ struct FullScreenPlayer: View {
             onShowChapters: {
                 guard !player.chapters.isEmpty else { return }
                 withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                    isPlaylistPanelPresented = false
-                    player.liveChatPresented = false
-                    player.chapterListPresented.toggle()
+                    player.togglePanel(.chapters)
                 }
                 showPlayerControls()
             },
@@ -766,7 +735,7 @@ struct FullScreenPlayer: View {
                 showPlayerControls()
             },
             onCollapse: {
-                isPlaylistPanelPresented = false
+                player.activePanel = nil
                 player.requestPlayerCollapse()
             }
         )
@@ -797,9 +766,7 @@ struct FullScreenPlayer: View {
         if isPortraitVideo {
             withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
                 portraitVideoFullscreen.toggle()
-                player.chapterListPresented = false
-                player.liveChatPresented = false
-                isPlaylistPanelPresented = false
+                player.activePanel = nil
             }
             if portraitVideoFullscreen {
                 requestPlayerOrientation(.portrait)
@@ -966,9 +933,7 @@ struct FullScreenPlayer: View {
     }
 
     private func enterFullscreen() {
-        player.chapterListPresented = false
-        player.liveChatPresented = false
-        isPlaylistPanelPresented = false
+        player.activePanel = nil
         if isPortraitVideo {
             portraitVideoFullscreen = true
             requestPlayerOrientation(.portrait)
@@ -1073,16 +1038,7 @@ struct FullScreenPlayer: View {
     /// live-chat sheet. Fully expanded sheets report ~0 so their dismiss owns the drag.
     private func publishUncoveredVideoHeight(surfaceHeight: CGFloat) {
         guard player.fullScreenPresented, collapseProgress == 0 else { return }
-        let coveredFraction: CGFloat
-        if isPlaylistPanelPresented {
-            coveredFraction = playlistPanelExpansion
-        } else if player.chapterListPresented {
-            coveredFraction = chapterPanelExpansion
-        } else if player.liveChatPresented {
-            coveredFraction = liveChatPanelExpansion
-        } else {
-            coveredFraction = 0
-        }
+        let coveredFraction = player.activePanel == nil ? 0 : panelExpansion
         player.expandedPlayerSurfaceHeight = max(0, surfaceHeight * (1 - coveredFraction))
     }
 
@@ -1250,15 +1206,8 @@ struct FullScreenPlayer: View {
             onOpenLiveChat: {
                 guard video.isLive else { return }
                 withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                    isPlaylistPanelPresented = false
-                    player.chapterListPresented = false
-                    if player.liveChatPresented {
-                        player.liveChatPresented = false
-                        liveChatPanelExpansion = 0
-                    } else {
-                        liveChatPanelExpansion = 0
-                        player.liveChatPresented = true
-                    }
+                    player.togglePanel(.liveChat)
+                    panelExpansion = 0
                 }
             },
             onSeek: { player.seek(to: $0) }
@@ -1416,10 +1365,8 @@ struct FullScreenPlayer: View {
     /// `requestPlayerCollapse` so a stalled spring cannot freeze navigation.
     private func collapseForNavigation(_ navigate: @escaping () -> Void) {
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-            player.chapterListPresented = false
-            player.liveChatPresented = false
+            player.activePanel = nil
             player.activeSheet = nil
-            isPlaylistPanelPresented = false
         }
         player.requestPlayerCollapse(then: navigate)
     }

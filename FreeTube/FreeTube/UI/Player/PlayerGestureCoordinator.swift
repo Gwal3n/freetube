@@ -506,7 +506,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
             onSeekFeedback(
                 horizontalSeekIsLive
                     ? liveHorizontalSeekText(target: target, start: start)
-                    : horizontalSeekText(target: target, duration: duration)
+                    : PlaybackTime.seekTarget(target, in: duration)
             )
         case .ended:
             if let target = horizontalSeekTarget, horizontalSeekStart != nil {
@@ -588,17 +588,6 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
         if seekSessionTotal > 0 { return "+\(seconds)s" }
         if seekSessionTotal < 0 { return "−\(seconds)s" }
         return "0s"
-    }
-
-    private func horizontalSeekText(target: TimeInterval, duration: TimeInterval) -> String {
-        let seconds = Int(max(0, target).rounded())
-        let hours = seconds / 3_600
-        let minutes = (seconds % 3_600) / 60
-        let remainingSeconds = seconds % 60
-        if duration >= 3_600 {
-            return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
-        }
-        return String(format: "%d:%02d", minutes, remainingSeconds)
     }
 
     private func liveHorizontalSeekText(target: TimeInterval, start: TimeInterval) -> String {

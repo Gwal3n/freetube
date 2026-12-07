@@ -12,7 +12,7 @@ struct VideoMoreActionsMenu: View {
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
-    @State private var shareFileURL: URL?
+    @State private var downloadSheet: DownloadSheet?
     @State private var addToPlaylistVideo: Video?
     @State private var savedMomentsVideo: Video?
     @State private var downloadModel: PlayerActionsModel?
@@ -36,7 +36,7 @@ struct VideoMoreActionsMenu: View {
                 onOpenChannel: onOpenChannel,
                 onDownload: startDownload,
                 onShowDownloadDetails: { showingDownloadDetails = true },
-                shareFileURL: $shareFileURL,
+                downloadSheet: $downloadSheet,
                 addToPlaylistVideo: $addToPlaylistVideo,
                 savedMomentsVideo: $savedMomentsVideo
             )
@@ -49,15 +49,12 @@ struct VideoMoreActionsMenu: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More video actions")
-        // Same UIActivityViewController bridge the full-screen player uses for "Open in…".
-        // ShareLink would serialize `file://` URLs as plain text inside a Menu and lose the
-        // mp4 UTType, so the system share sheet wouldn't show the apps that can handle it.
-        .sheet(isPresented: Binding(
-            get: { shareFileURL != nil },
-            set: { if !$0 { shareFileURL = nil } }
-        )) {
-            if let url = shareFileURL {
+        .sheet(item: $downloadSheet) { sheet in
+            switch sheet {
+            case .share(let url):
                 ActivityShareSheet(activityItems: [url])
+            case .export(let url):
+                DownloadedFileExportPicker(fileURL: url) { downloadSheet = nil }
             }
         }
         .sheet(item: $addToPlaylistVideo) { video in
@@ -97,7 +94,7 @@ private struct VideoActionsContent: View {
     let onOpenChannel: (() -> Void)?
     let onDownload: (VideoQuality) -> Void
     let onShowDownloadDetails: () -> Void
-    @Binding var shareFileURL: URL?
+    @Binding var downloadSheet: DownloadSheet?
     @Binding var addToPlaylistVideo: Video?
     @Binding var savedMomentsVideo: Video?
 
@@ -115,7 +112,7 @@ private struct VideoActionsContent: View {
         onOpenChannel: (() -> Void)?,
         onDownload: @escaping (VideoQuality) -> Void,
         onShowDownloadDetails: @escaping () -> Void,
-        shareFileURL: Binding<URL?>,
+        downloadSheet: Binding<DownloadSheet?>,
         addToPlaylistVideo: Binding<Video?>,
         savedMomentsVideo: Binding<Video?>
     ) {
@@ -127,7 +124,7 @@ private struct VideoActionsContent: View {
         self.onOpenChannel = onOpenChannel
         self.onDownload = onDownload
         self.onShowDownloadDetails = onShowDownloadDetails
-        _shareFileURL = shareFileURL
+        _downloadSheet = downloadSheet
         _addToPlaylistVideo = addToPlaylistVideo
         _savedMomentsVideo = savedMomentsVideo
     }
@@ -184,7 +181,7 @@ private struct VideoActionsContent: View {
         }
         if let localFile = DownloadManager.shared.localFile(for: video.id) {
             Button {
-                shareFileURL = localFile
+                downloadSheet = .share(localFile)
             } label: {
                 Label("Open in…", systemImage: "square.and.arrow.up")
             }
@@ -262,7 +259,7 @@ private struct VideoContextMenuModifier: ViewModifier {
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
-    @State private var shareFileURL: URL?
+    @State private var downloadSheet: DownloadSheet?
     @State private var addToPlaylistVideo: Video?
     @State private var savedMomentsVideo: Video?
     @State private var downloadModel: PlayerActionsModel?
@@ -280,7 +277,7 @@ private struct VideoContextMenuModifier: ViewModifier {
                     onOpenChannel: onOpenChannel,
                     onDownload: startDownload,
                     onShowDownloadDetails: { showingDownloadDetails = true },
-                    shareFileURL: $shareFileURL,
+                    downloadSheet: $downloadSheet,
                     addToPlaylistVideo: $addToPlaylistVideo,
                     savedMomentsVideo: $savedMomentsVideo
                 )
@@ -300,12 +297,12 @@ private struct VideoContextMenuModifier: ViewModifier {
             } preview: {
                 VideoContextPreview(video: video, branding: previewBranding)
             }
-            .sheet(isPresented: Binding(
-                get: { shareFileURL != nil },
-                set: { if !$0 { shareFileURL = nil } }
-            )) {
-                if let url = shareFileURL {
+            .sheet(item: $downloadSheet) { sheet in
+                switch sheet {
+                case .share(let url):
                     ActivityShareSheet(activityItems: [url])
+                case .export(let url):
+                    DownloadedFileExportPicker(fileURL: url) { downloadSheet = nil }
                 }
             }
             .sheet(item: $addToPlaylistVideo) { video in
