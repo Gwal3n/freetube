@@ -4,8 +4,8 @@ import Foundation
 @available(iOS 17.0, *)
 nonisolated enum RangedMediaDownloadService {
     private static let probeLength: Int64 = 64 * 1024
-    private static let chunkLength: Int64 = 1024 * 1024
-    private static let maximumConcurrentChunks = 4
+    private static let chunkLength: Int64 = 2 * 1024 * 1024
+    private static let maximumConcurrentChunks = 8
 
     private enum RangeError: Error {
         case invalidResponse
@@ -21,7 +21,10 @@ nonisolated enum RangedMediaDownloadService {
         guard totalBytes > probeLength else { return false }
         try Task.checkCancellation()
 
-        let session = AnonymousURLSession.make { $0.urlCache = nil }
+        let session = AnonymousURLSession.make {
+            $0.urlCache = nil
+            $0.httpMaximumConnectionsPerHost = maximumConcurrentChunks
+        }
         defer { session.invalidateAndCancel() }
 
         let probeEnd = min(totalBytes - 1, probeLength - 1)
@@ -102,12 +105,26 @@ nonisolated enum RangedMediaDownloadService {
         var ranged = request
         ranged.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         ranged.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        let (data, response) = try await session.data(for: ranged)
-        try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse,
-              http.statusCode == 206,
-              http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(totalBytes)",
-              data.count == Int(end - start + 1) else { return nil }
-        return data
+        var lastError: Error?
+        for attempt in 1...3 {
+            do {
+                let (data, response) = try await session.data(for: ranged)
+                try Task.checkCancellation()
+                guard let http = response as? HTTPURLResponse,
+                      http.statusCode == 206,
+                      http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(end)/\(totalBytes)",
+                      data.count == Int(end - start + 1) else { return nil }
+                return data
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // One dropped chunk would abandon the ranged attempt for a single slow request.
+                lastError = error
+                if attempt < 3 {
+                    try await Task.sleep(for: .milliseconds(250 * attempt))
+                }
+            }
+        }
+        throw lastError ?? RangeError.invalidResponse
     }
 }

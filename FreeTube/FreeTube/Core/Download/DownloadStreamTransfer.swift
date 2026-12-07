@@ -31,8 +31,10 @@ final class DownloadStreamTransfer {
             .queryItems?.first(where: { $0.name == "clen" })?.value.flatMap(Int64.init)
         let startedAt = Date()
 
+        // Parallel ranges for every direct stream: googlevideo serves one connection far below
+        // what the link carries, which is what made video transfers crawl.
         var usedRanges = false
-        if sourceLabel == "native-audio", let declaredLength, declaredLength > 64 * 1024 {
+        if let declaredLength, declaredLength > 256 * 1024 {
             do {
                 usedRanges = try await RangedMediaDownloadService.download(
                     request: request, to: destination, totalBytes: declaredLength,
@@ -41,7 +43,7 @@ final class DownloadStreamTransfer {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                log.notice("[native-audio] range transfer failed; retrying as one request: \(String(describing: error), privacy: .public)")
+                log.notice("[\(sourceLabel, privacy: .public)] range transfer failed; retrying as one request: \(String(describing: error), privacy: .public)")
                 try? FileManager.default.removeItem(at: destination)
             }
         }

@@ -127,7 +127,9 @@ final class DownloadManager {
                 BackgroundDownloadCoordinator.shared.complete(videoID: video.id)
                 return url
             } catch {
-                if !Task.isCancelled {
+                if Task.isCancelled {
+                    log.info("download[\(video.id, privacy: .public)] stopped: cancelled")
+                } else {
                     BackgroundDownloadCoordinator.shared.complete(videoID: video.id)
                 }
                 throw error
@@ -146,6 +148,7 @@ final class DownloadManager {
 
     func cancel(taskID: String) {
         guard let snapshot = taskRegistry.cancel(taskID) else { return }
+        log.info("download[\(snapshot.videoID, privacy: .public)] cancelled by user")
         BackgroundDownloadCoordinator.shared.complete(videoID: snapshot.videoID)
         progressByVideoID[snapshot.videoID] = nil
         phaseByVideoID[snapshot.videoID] = nil
@@ -160,6 +163,9 @@ final class DownloadManager {
     func cancel(videoID: String) {
         BackgroundDownloadCoordinator.shared.complete(videoID: videoID)
         let runningIDs = taskRegistry.activeTaskIDs(for: videoID)
+        if runningIDs.isEmpty {
+            log.info("download[\(videoID, privacy: .public)] cancelled by user before its first snapshot")
+        }
         for id in runningIDs { cancel(taskID: id) }
         inflight[videoID]?.cancel()
     }
@@ -167,6 +173,7 @@ final class DownloadManager {
     /// Stop active work when iOS expires its background runtime. The persisted request remains
     /// available for a fresh attempt with newly resolved stream URLs.
     func interruptForBackgroundExpiration(videoID: String) {
+        log.notice("download[\(videoID, privacy: .public)] interrupted: background runtime expired")
         inflight[videoID]?.cancel()
         taskRegistry.interrupt(videoID: videoID)
         progressByVideoID[videoID] = nil

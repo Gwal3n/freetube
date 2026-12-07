@@ -12,7 +12,12 @@ nonisolated final class NativeHLSDownloadService: @unchecked Sendable {
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "NativeHLSDownload")
 
     init(session: URLSession? = nil) {
-        self.session = session ?? AnonymousURLSession.make { $0.urlCache = nil }
+        self.session = session ?? AnonymousURLSession.make {
+            $0.urlCache = nil
+            // A segment group runs up to 16 requests at once; the default cap of 6 per host
+            // would hold the rest behind idle connections.
+            $0.httpMaximumConnectionsPerHost = 16
+        }
     }
 
     /// Removes abandoned temp work dirs left by force-quit mid-download.
@@ -102,20 +107,26 @@ nonisolated final class NativeHLSDownloadService: @unchecked Sendable {
         guard totalSegments > 0 else { throw NativeHLSError.emptyMediaPlaylist }
         let tracker = ProgressTracker(total: totalSegments, handler: progress)
 
-        var outputs: [RenditionKind: URL] = [:]
-        for (index, item) in prepared.enumerated() {
-            let trackDirectory = workDirectory.appendingPathComponent("track-\(index)", isDirectory: true)
-            try FileManager.default.createDirectory(at: trackDirectory, withIntermediateDirectories: true)
-            let pieces = try await downloadResources(
-                item.playlist.resources,
-                into: trackDirectory,
-                concurrency: max(1, min(16, concurrency)),
-                tracker: tracker
-            )
-            let trackExtension = item.playlist.hasInitializationSegment ? "mp4" : "ts"
-            let trackURL = workDirectory.appendingPathComponent("track-\(index).\(trackExtension)")
-            try Self.concatenate(pieces, to: trackURL)
-            outputs[item.rendition.kind] = trackURL
+        // Video and audio transfer together. One track at a time left the segment slots idle for
+        // the whole second track.
+        let preparedTracks = prepared
+        let outputs = try await withThrowingTaskGroup(of: (RenditionKind, URL).self) { group in
+            for (index, item) in preparedTracks.enumerated() {
+                group.addTask {
+                    try await self.downloadTrack(
+                        item,
+                        index: index,
+                        workDirectory: workDirectory,
+                        concurrency: concurrency,
+                        tracker: tracker
+                    )
+                }
+            }
+            var collected: [RenditionKind: URL] = [:]
+            for try await (kind, url) in group {
+                collected[kind] = url
+            }
+            return collected
         }
 
         try? FileManager.default.removeItem(at: destination)
@@ -179,6 +190,32 @@ nonisolated final class NativeHLSDownloadService: @unchecked Sendable {
             throw NativeHLSError.invalidPlaylist
         }
         return text
+    }
+
+    private func downloadTrack(
+        _ item: (rendition: Rendition, playlist: MediaPlaylist),
+        index: Int,
+        workDirectory: URL,
+        concurrency: Int,
+        tracker: ProgressTracker
+    ) async throws -> (RenditionKind, URL) {
+        let startedAt = Date()
+        let trackDirectory = workDirectory.appendingPathComponent("track-\(index)", isDirectory: true)
+        try FileManager.default.createDirectory(at: trackDirectory, withIntermediateDirectories: true)
+        let pieces = try await downloadResources(
+            item.playlist.resources,
+            into: trackDirectory,
+            concurrency: max(1, min(16, concurrency)),
+            tracker: tracker
+        )
+        let trackExtension = item.playlist.hasInitializationSegment ? "mp4" : "ts"
+        let trackURL = workDirectory.appendingPathComponent("track-\(index).\(trackExtension)")
+        try Self.concatenate(pieces, to: trackURL)
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: trackURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let seconds = Date().timeIntervalSince(startedAt)
+        let rate = seconds > 0 ? Double(bytes) / seconds / 1_048_576 : 0
+        log.info("HLS \(item.rendition.kind.label, privacy: .public) track segments=\(pieces.count, privacy: .public) bytes=\(bytes, privacy: .public) in \(String(format: "%.1f", seconds), privacy: .public)s (\(String(format: "%.2f", rate), privacy: .public) MB/s)")
+        return (item.rendition.kind, trackURL)
     }
 
     private func downloadResources(
