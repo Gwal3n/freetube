@@ -42,7 +42,8 @@ final class FastPlaybackPreparation {
                     return
                 }
                 observation = item.observe(\.status, options: [.initial, .new]) { [weak self] _, _ in
-                    Task { @MainActor in self?.checkReadiness() }
+                    guard let self else { return }
+                    Task { @MainActor in self.checkReadiness() }
                 }
                 probe.replaceCurrentItem(with: item)
                 timeoutTask = Task { [weak self] in

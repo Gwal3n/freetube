@@ -170,10 +170,11 @@ struct LocalHistoryScreen: View {
                         channelToOpen = await channelNavigation.channelID(for: entry.videoID)
                     }
                 }
+            },
+            onTap: {
+                historyPlayback.open(entry, video: video, player: player)
             }
-        ) {
-            historyPlayback.open(entry, video: video, player: player)
-        }
+        )
         .swipeActions {
             Button(role: .destructive) {
                 Task { await remove(entry) }

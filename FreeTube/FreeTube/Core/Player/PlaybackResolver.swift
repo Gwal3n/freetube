@@ -179,6 +179,3 @@ private enum PlaybackResolverError: LocalizedError {
 protocol DownloadManagerLike: Sendable {
     func localFile(for videoID: String) -> URL?
 }
-
-@available(iOS 17.0, *)
-extension DownloadManager: DownloadManagerLike {}

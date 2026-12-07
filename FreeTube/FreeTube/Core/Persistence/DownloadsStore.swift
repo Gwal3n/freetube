@@ -44,7 +44,8 @@ final class DownloadsStore {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            guard let self else { return }
+            Task { @MainActor in self.refresh() }
         }
         refresh()
     }
@@ -78,12 +79,11 @@ final class DownloadsStore {
         isScanning = true
         scanTask = Task.detached(priority: .utility) { [weak self] in
             let scanned = Self.scanDirectory()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let store = self else { return }
             await MainActor.run {
-                guard let self else { return }
-                self.entries = scanned
-                self.isScanning = false
-                self.log.debug("refresh: \(scanned.count, privacy: .public) entries from \(Self.downloadsDirectory().path, privacy: .public)")
+                store.entries = scanned
+                store.isScanning = false
+                store.log.debug("refresh: \(scanned.count, privacy: .public) entries from \(Self.downloadsDirectory().path, privacy: .public)")
             }
         }
     }

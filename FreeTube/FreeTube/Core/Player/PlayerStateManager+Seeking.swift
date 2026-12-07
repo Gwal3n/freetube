@@ -129,8 +129,9 @@ extension PlayerStateManager {
         pendingSeekTarget = range.upperBound
         elapsed = range.upperBound
         player.seek(to: .positiveInfinity) { [weak self] finished in
+            guard let self else { return }
             Task { @MainActor in
-                guard let self, self.seekRequestID == requestID else { return }
+                guard self.seekRequestID == requestID else { return }
                 self.pendingSeekTarget = nil
                 if finished {
                     let settledTime = self.player.currentTime().seconds

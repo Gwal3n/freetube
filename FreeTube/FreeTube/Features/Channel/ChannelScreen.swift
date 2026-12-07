@@ -412,9 +412,11 @@ struct ChannelScreen: View {
                     // No tap suppression needed any more: the enclosing scroll views cancel
                     // touches in their subviews once a scroll begins, so a swipe can no longer
                     // arrive here as a tap.
-                    VideoRow(video: video, accessory: .actions(offersPlayNext: true)) {
-                        player.load(video)
-                    }
+                    VideoRow(
+                        video: video,
+                        accessory: .actions(offersPlayNext: true),
+                        onTap: { player.load(video) }
+                    )
                     .padding(.horizontal, 12)
                     .padding(.vertical, 3)
                     .onAppear { prefetchIfNeeded(index: index, total: visibleVideos.count, kind: kind) }

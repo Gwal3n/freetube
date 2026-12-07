@@ -304,12 +304,13 @@ struct PlaylistScreen: View {
                         video: video,
                         accessory: .actions(offersPlayNext: true),
                         playbackProgress: displaysWatchProgress ? playbackProgress[video.id] : nil,
-                        watchStatus: displaysWatchProgress ? watchStatuses[video.id] : nil
-                    ) {
-                        // Make sure the queue reflects the playlist's order before kicking off
-                        // playback, so "next video" actually means the next playlist entry.
-                        player.loadPlaylist(details, startAt: video)
-                    }
+                        watchStatus: displaysWatchProgress ? watchStatuses[video.id] : nil,
+                        onTap: {
+                            // Make sure the queue reflects the playlist's order before kicking off
+                            // playback, so "next video" actually means the next playlist entry.
+                            player.loadPlaylist(details, startAt: video)
+                        }
+                    )
                     .padding(.leading, MediaStyle.listRowInsets.leading)
                     .padding(.trailing, MediaStyle.listRowInsets.trailing)
                     .padding(.vertical, MediaStyle.listRowInsets.top)

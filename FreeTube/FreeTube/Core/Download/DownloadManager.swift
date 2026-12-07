@@ -696,8 +696,8 @@ final class DownloadManager {
             audioOnly: audioOnly,
             concurrency: fragmentCount
         ) { [weak self] progress in
+            guard let self else { return }
             Task { @MainActor in
-                guard let self else { return }
                 self.handleProgress(
                     status: "downloading",
                     downloaded: Int(progress * 10_000),
@@ -745,3 +745,6 @@ final class DownloadManager {
         log.debug("publishSnapshots: \(self.activeTasks.count, privacy: .public) entries")
     }
 }
+
+@available(iOS 17.0, *)
+extension DownloadManager: DownloadManagerLike {}

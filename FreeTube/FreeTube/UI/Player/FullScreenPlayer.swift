@@ -958,7 +958,7 @@ struct FullScreenPlayer: View {
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive }) else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations))
-        UIViewController.attemptRotationToDeviceOrientation()
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 
     /// Default panel mode. No NavigationStack wrapping — the outer popup's `.thinMaterial`

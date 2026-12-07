@@ -208,7 +208,7 @@ enum Mappers {
 
     // MARK: - Formats
 
-    static func format(from yt: any DownloadFormat) -> VideoFormat {
+    static func format(from yt: any AdaptiveDownloadFormat) -> VideoFormat {
         let mime = yt.mimeType ?? ""
         if let video = yt as? VideoDownloadFormat {
             return VideoFormat(

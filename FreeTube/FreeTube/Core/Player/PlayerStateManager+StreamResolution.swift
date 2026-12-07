@@ -112,10 +112,12 @@ extension PlayerStateManager {
             forName: AVPlayerItem.failedToPlayToEndTimeNotification,
             object: item,
             queue: .main
-        ) { [weak self, weak item] _ in
+        ) { [weak self, itemID = ObjectIdentifier(item)] _ in
+            guard let self else { return }
             Task { @MainActor in
-                guard let self, let item else { return }
-                self.recoverAcceptedStreamIfNeeded(item, reason: "failed-to-play-to-end")
+                guard let current = self.player.currentItem,
+                      ObjectIdentifier(current) == itemID else { return }
+                self.recoverAcceptedStreamIfNeeded(current, reason: "failed-to-play-to-end")
             }
         }
 
@@ -123,10 +125,12 @@ extension PlayerStateManager {
             forName: AVPlayerItem.newAccessLogEntryNotification,
             object: item,
             queue: .main
-        ) { [weak self, weak item] _ in
+        ) { [weak self, itemID = ObjectIdentifier(item)] _ in
+            guard let self else { return }
             Task { @MainActor in
-                guard let self, let item, self.player.currentItem === item else { return }
-                self.itemDiagnostics.logAccessIfNeeded(for: item)
+                guard let current = self.player.currentItem,
+                      ObjectIdentifier(current) == itemID else { return }
+                self.itemDiagnostics.logAccessIfNeeded(for: current)
             }
         }
     }
