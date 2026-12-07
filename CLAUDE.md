@@ -589,12 +589,26 @@ and a rejected strategy is excluded before requesting the next candidate.
 ## 11. SwiftData models
 
 ```swift
-@Model class WatchHistoryEntry { videoID, title, channelName, thumbnailURL, watchedAt, lastPosition }
-@Model class DownloadedVideo   { videoID, title, channelName, thumbnailData, fileURL, formatID, fileSize, downloadedAt }
-@Model class FavoriteVideo     { videoID, title, channelName, thumbnailURL, savedAt }
-@Model class FavoritePlaylist  { playlistID, title, thumbnailURL, savedAt }
-@Model class SearchHistoryEntry { query, searchedAt }
+@Model class WatchHistoryEntry       { videoID (unique), title, channelName, thumbnailURL, watchedAt, lastPosition }
+@Model class SearchHistoryEntry      { key (unique, folded query), query, searchedAt }
+@Model class FavoriteVideo           { videoID, title, channelName, thumbnailURL, savedAt }
+@Model class FavoritePlaylist        { playlistID, title, thumbnailURL, savedAt }
+@Model class LocalPlaylistRecord     { playlistID (unique), title, descriptionText, sortPosition, createdAt }
+@Model class LocalPlaylistVideoRecord
+@Model class LocalPlaylistRefreshJob
+@Model class SubscriptionFeedEntry
 ```
+
+Downloads are not a `@Model` — a finished file lives in Documents with its metadata in an xattr
+(`DownloadsStore`).
+
+**A model change must be migratable.** SwiftData can only fill a property it can derive: make a new
+property optional or give it a default (as `WatchHistoryEntry.channelID` and `duration` do), and never add
+a mandatory `@Attribute(.unique)` column. `PersistenceController` is the backstop, not the plan: a store the
+model cannot read is renamed `<name>.unreadable-<timestamp>` and the app starts with an empty store (local
+playlists included), while a transient open failure keeps the store and runs only that session in memory. Both
+write a timestamp that Diagnostics reads.
+
 
 `PlaybackQueueSnapshot` (originally planned) was not implemented — the queue is reconstructed from recommendations on each play.
 
@@ -673,6 +687,14 @@ Views can re-evaluate many times per second. Keep functions called from `body` a
 ### Default actor isolation
 
 The project sets `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`. A plain `Task { ... }` inherits caller isolation and can accidentally perform slow I/O on main. Use an explicitly detached task for work that must run off main, and audit captured state before crossing actors.
+
+Types that are used from off-main code say so: the domain models (`Video`, `Playlist`, `Channel`,
+`Comment`, `VideoFormat`, `PlaybackTime`), the pure helpers (`Mappers`, `FileXattr`, the format
+policies) and the `Core/Networking` services are `nonisolated`. A `nonisolated` type may not keep
+unprotected mutable state: `LocalSubscriptionStore`, `LocalSubscriptionGroupStore` and
+`ChannelDetailsCache` keep theirs private behind a lock. Everything else stays main-actor by default —
+do not add `nonisolated` to a type that holds mutable state without guarding it.
+
 
 ---
 ## 16. Build priority (work top-down)

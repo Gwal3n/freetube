@@ -10,6 +10,8 @@ nonisolated enum PersistenceController {
 
     /// Timestamp of the last launch that had to start over, for Diagnostics.
     static let recoveredAtKey = "com.leshko.freetube.localDataResetAt"
+    /// Timestamp of the last launch that ran without the on-disk store, for Diagnostics.
+    static let unavailableAtKey = "com.leshko.freetube.localDataUnavailableAt"
 
     static let sharedContainer: ModelContainer = {
         // Downloads moved to file-system + xattr storage (`DownloadsStore`) — no `DownloadedVideo`
@@ -31,23 +33,36 @@ nonisolated enum PersistenceController {
             return try ModelContainer(for: schema, configurations: [config])
         } catch {
             log.fault("Failed to construct ModelContainer: \(String(describing: error), privacy: .public)")
+            guard isMigrationFailure(error) else {
+                // Transient failure: keep the store on disk and run this session from memory so the
+                // next launch still finds the user's data.
+                markUnavailable()
+                return inMemoryContainer(schema: schema)
+            }
         }
 
-        // A store from another model shape can fail to migrate. Keep it for inspection and start a
-        // fresh one rather than crashing on every launch for the life of the install.
+        // The model no longer matches the store. Keep it for inspection, then start a fresh one
+        // rather than crashing on every launch for the life of the install.
         setAsideStores()
         do {
             let container = try ModelContainer(for: schema, configurations: [config])
-            recordReset()
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: recoveredAtKey)
             return container
         } catch {
             log.fault("Failed to open a fresh ModelContainer: \(String(describing: error), privacy: .public)")
         }
 
-        recordReset()
-        let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        return try! ModelContainer(for: schema, configurations: [memoryConfig])
+        markUnavailable()
+        return inMemoryContainer(schema: schema)
     }()
+
+    /// SwiftData reports a store the model cannot read as Cocoa 134110, sometimes wrapped.
+    private static func isMigrationFailure(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain, nsError.code == 134110 { return true }
+        guard let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+        return underlying.domain == NSCocoaErrorDomain && underlying.code == 134110
+    }
 
     /// Moves every store file aside so the retry opens an empty one; the files stay for inspection.
     private static func setAsideStores() {
@@ -69,7 +84,12 @@ nonisolated enum PersistenceController {
         }
     }
 
-    private static func recordReset() {
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: recoveredAtKey)
+    private static func inMemoryContainer(schema: Schema) -> ModelContainer {
+        let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        return try! ModelContainer(for: schema, configurations: [memoryConfig])
+    }
+
+    private static func markUnavailable() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: unavailableAtKey)
     }
 }
