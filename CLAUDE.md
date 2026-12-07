@@ -602,13 +602,10 @@ and a rejected strategy is excluded before requesting the next candidate.
 Downloads are not a `@Model` — a finished file lives in Documents with its metadata in an xattr
 (`DownloadsStore`).
 
-**A model change must be migratable.** SwiftData can only fill a property it can derive: make a new
-property optional or give it a default (as `WatchHistoryEntry.channelID` and `duration` do), and never add
-a mandatory `@Attribute(.unique)` column. `PersistenceController` is the backstop, not the plan: a store the
-model cannot read is renamed `<name>.unreadable-<timestamp>` and the app starts with an empty store (local
-playlists included), while a transient open failure keeps the store and runs only that session in memory. Both
-write a timestamp under `PersistenceController.recoveredAtKey` / `unavailableAtKey`. Nothing reads these yet:
-the user is not told a reset happened, which is the open item for the store-notice change.
+**The store is versioned.** `StoreSchemaV1` (in `StoreSchema.swift`) freezes the models as first shipped and
+`StoreMigrationPlan` is passed to `ModelContainer`. A model change adds `StoreSchemaV2` and a `MigrationStage`
+in the same commit. Never add a mandatory `@Attribute(.unique)` column without a stage that fills it. The store
+file is never moved or deleted by the app; if it cannot be opened, that session runs in memory.
 
 
 `PlaybackQueueSnapshot` (originally planned) was not implemented — the queue is reconstructed from recommendations on each play.
