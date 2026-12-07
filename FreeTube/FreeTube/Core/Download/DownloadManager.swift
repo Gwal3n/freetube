@@ -469,13 +469,8 @@ final class DownloadManager {
             )
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
-            let exit = await FFmpegRunner.shared.run([
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-                "-i", audioFile.path, "-map", "0:a:0", "-vn", "-c:a", "copy",
-                "-movflags", "+faststart", destination.path
-            ])
+            try await remuxAudio(audioFile, to: destination)
             try Task.checkCancellation()
-            guard exit == 0 else { throw DownloadFailure.remuxFailed }
             return
         }
 
@@ -527,6 +522,18 @@ final class DownloadManager {
         phaseByVideoID[video.id] = "muxing"
 
         try await mediaFinalizer.mux(video: videoFile, audio: audioFile, destination: destination)
+    }
+
+    /// Puts an audio-only track in an MP4 container, with ffmpeg as the fallback.
+    private func remuxAudio(_ source: URL, to destination: URL) async throws {
+        if await MediaMuxer.audioOnly(source, into: destination) { return }
+        log.notice("audio mux falling back to ffmpeg for \(destination.lastPathComponent, privacy: .public)")
+        let exit = await FFmpegRunner.shared.run([
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
+            "-i", source.path, "-map", "0:a:0", "-vn", "-c:a", "copy",
+            "-movflags", "+faststart", destination.path
+        ])
+        guard exit == 0 else { throw DownloadFailure.remuxFailed }
     }
 
     /// Bridges byte progress from the shared direct transfer into this download's UI snapshot.
@@ -637,14 +644,8 @@ final class DownloadManager {
             )
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
-            let exit = await FFmpegRunner.shared.run([
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-                "-i", temporaryVideo.path, "-i", temporaryAudio.path,
-                "-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
-                "-movflags", "+faststart", destination.path
-            ])
+            try await mediaFinalizer.mux(video: temporaryVideo, audio: temporaryAudio, destination: destination)
             try Task.checkCancellation()
-            guard exit == 0 else { throw DownloadFailure.remuxFailed }
             return
         }
 
@@ -667,13 +668,8 @@ final class DownloadManager {
                 id: snapshotID, videoID: video.id, title: video.title,
                 state: .downloading(progress: 0), createdAt: .now
             ))
-            let exit = await FFmpegRunner.shared.run([
-                "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-                "-i", temporaryAudio.path, "-map", "0:a:0", "-vn", "-c:a", "copy",
-                "-movflags", "+faststart", destination.path
-            ])
+            try await remuxAudio(temporaryAudio, to: destination)
             try Task.checkCancellation()
-            guard exit == 0 else { throw DownloadFailure.remuxFailed }
             return
         }
 

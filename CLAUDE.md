@@ -661,9 +661,15 @@ log.error("Stream extraction failed: \(error.localizedDescription, privacy: .pub
 
 ## 15. Critical workarounds (read before refactoring `Core/`)
 
-### FFmpegRunner
+### Download muxing
 
-`FFmpegSupport.ffmpeg(_:)` is not safe to call concurrently. The `+faststart` pass touches shared state and can crash when two downloads finish together. Route every ffmpeg invocation through `FFmpegRunner.shared.run(args)`, which serializes them with a chained task.
+`MediaMuxer` combines downloaded tracks with AVFoundation first, copying both without re-encoding, and
+checks the exported duration against the sources; a mismatch counts as failure. Every caller falls back to
+`FFmpegRunner`, which stays for the streams AVFoundation cannot read and for its own `+faststart` pass.
+
+`FFmpegSupport.ffmpeg(_:)` is not safe to call concurrently: the C library keeps global state, so two
+downloads finishing together can crash. Route every ffmpeg invocation through `FFmpegRunner.shared.run(args)`,
+which serializes them with a chained task.
 
 ### AVQueuePlayer and an empty queue
 

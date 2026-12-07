@@ -119,6 +119,27 @@ nonisolated final class NativeHLSDownloadService: @unchecked Sendable {
         }
 
         try? FileManager.default.removeItem(at: destination)
+        if audioOnly, let audio = outputs[.audio] ?? outputs[.combined] {
+            if await MediaMuxer.audioOnly(audio, into: destination) {
+                progress(1)
+                return
+            }
+        } else if let combined = outputs[.combined] {
+            if await MediaMuxer.remux(combined, into: destination) {
+                progress(1)
+                return
+            }
+        } else if let video = outputs[.video], let audio = outputs[.audio] {
+            if await MediaMuxer.combine(video: video, audio: audio, into: destination) {
+                progress(1)
+                return
+            }
+        } else {
+            throw NativeHLSError.missingTracks
+        }
+
+        // AVFoundation could not read the assembled segments; ffmpeg handles the remaining shapes.
+        log.notice("HLS mux falling back to ffmpeg for \(destination.lastPathComponent, privacy: .public)")
         let exit: Int32
         if audioOnly, let audio = outputs[.audio] ?? outputs[.combined] {
             exit = await FFmpegRunner.shared.run([

@@ -54,8 +54,23 @@ final class DownloadMediaFinalizer {
         }
     }
 
-    /// Remux DASH A/V via FFmpegRunner (AVFoundation misreads fragmented MP4 timestamps).
+    /// Combines DASH video and audio. AVFoundation copies both tracks without re-encoding; ffmpeg
+    /// runs only when it cannot read the source, since it misreads fragmented MP4 timestamps.
     func mux(video: URL, audio: URL, destination: URL) async throws {
+        if await MediaMuxer.combine(video: video, audio: audio, into: destination) {
+            log.info("mux via AVFoundation: \(destination.lastPathComponent, privacy: .public)")
+        } else {
+            log.notice("mux falling back to ffmpeg for \(destination.lastPathComponent, privacy: .public)")
+            try await muxWithFFmpeg(video: video, audio: audio, destination: destination)
+        }
+
+        let asset = AVURLAsset(url: destination)
+        if let duration = try? await asset.load(.duration) {
+            log.info("muxed file duration=\(duration.seconds, privacy: .public)s path=\(destination.lastPathComponent, privacy: .public)")
+        }
+    }
+
+    private func muxWithFFmpeg(video: URL, audio: URL, destination: URL) async throws {
         log.info("mux via ffmpeg: video=\(video.lastPathComponent, privacy: .public) audio=\(audio.lastPathComponent, privacy: .public)")
         try? FileManager.default.removeItem(at: destination)
 
@@ -79,11 +94,6 @@ final class DownloadMediaFinalizer {
         guard FileManager.default.fileExists(atPath: destination.path) else {
             log.error("ffmpeg returned 0 but output missing at \(destination.path, privacy: .public)")
             throw DownloadFailure.remuxFailed
-        }
-
-        let asset = AVURLAsset(url: destination)
-        if let duration = try? await asset.load(.duration) {
-            log.info("ffmpeg-muxed file duration=\(duration.seconds, privacy: .public)s path=\(destination.lastPathComponent, privacy: .public)")
         }
     }
 }
