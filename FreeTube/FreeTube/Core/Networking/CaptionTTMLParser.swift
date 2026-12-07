@@ -1,7 +1,7 @@
 import Foundation
 
 /// Parses timed TTML paragraphs while preserving italic and foreground-color spans.
-final class CaptionTTMLParser: NSObject, @preconcurrency XMLParserDelegate {
+nonisolated final class CaptionTTMLParser: NSObject, XMLParserDelegate {
     private struct Style {
         var italic: Bool? = nil
         var colorRGB: UInt32? = nil

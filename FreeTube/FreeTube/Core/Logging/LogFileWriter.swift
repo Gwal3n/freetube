@@ -41,7 +41,7 @@ final class LogFileWriter {
 
     private func append(category: String, level: String, message: String) {
         guard isEnabled, let fileHandle else { return }
-        let timestamp = Self.isoTimestampFormatter.string(from: Date())
+        let timestamp = Self.isoTimestamp.format(Date())
         let line = "[\(timestamp)] [\(level)] [\(category)] \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
         do {
@@ -115,11 +115,7 @@ final class LogFileWriter {
 
     // MARK: - Formatting
 
-    private nonisolated static let isoTimestampFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
+    private static let isoTimestamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     private nonisolated static func makeFilename() -> String {
         let date = filenameDateFormatter.string(from: Date())
@@ -142,7 +138,7 @@ final class LogFileWriter {
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
         let revision = info["FreeTubeCommit"] as? String ?? "local"
-        let launch = Self.isoTimestampFormatter.string(from: Date())
+        let launch = Self.isoTimestamp.format(Date())
         let header = """
         =============================================
          FreeTube log

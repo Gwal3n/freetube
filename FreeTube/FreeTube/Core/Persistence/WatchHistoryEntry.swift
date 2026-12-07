@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     static let watchHistoryDidChange = Notification.Name("com.leshko.freetube.watchHistoryDidChange")
 }
 

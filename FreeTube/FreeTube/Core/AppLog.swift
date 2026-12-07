@@ -1,19 +1,19 @@
 import Foundation
 import OSLog
 
-public enum AppLogPrivacy: Sendable {
+public nonisolated enum AppLogPrivacy: Sendable {
     case `public`
     case `private`
 }
 
 /// A rendered message suitable for both the unified log and the optional diagnostic file.
-public struct AppLogMessage: ExpressibleByStringLiteral, ExpressibleByStringInterpolation, Sendable {
+public nonisolated struct AppLogMessage: ExpressibleByStringLiteral, ExpressibleByStringInterpolation, Sendable {
     fileprivate let text: String
 
     public init(stringLiteral value: String) { text = value }
     public init(stringInterpolation: StringInterpolation) { text = stringInterpolation.output }
 
-    public struct StringInterpolation: StringInterpolationProtocol, Sendable {
+    public nonisolated struct StringInterpolation: StringInterpolationProtocol, Sendable {
         fileprivate var output: String
 
         public init(literalCapacity: Int, interpolationCount: Int) {
@@ -55,7 +55,7 @@ public struct AppLogMessage: ExpressibleByStringLiteral, ExpressibleByStringInte
 
 /// `os.Logger` facade that directly mirrors rendered messages to `LogFileWriter`. This avoids
 /// `OSLogStore.composedMessage`, which can produce `<compose failure […]>` on iOS.
-public struct AppLog: Sendable {
+public nonisolated struct AppLog: Sendable {
     private let logger: Logger
     private let category: String
 
