@@ -6,7 +6,7 @@ protocol MusicSearchServicing: Sendable {
 }
 
 /// Anonymous YouTube Music (`WEB_REMIX`) search. Single page; albums/podcasts omitted.
-final class MusicSearchService: MusicSearchServicing {
+nonisolated final class MusicSearchService: MusicSearchServicing {
     private let session: URLSession
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "MusicSearchService")
 

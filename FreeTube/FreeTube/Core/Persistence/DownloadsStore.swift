@@ -78,7 +78,7 @@ final class DownloadsStore {
         scanTask?.cancel()
         isScanning = true
         scanTask = Task.detached(priority: .utility) { [weak self] in
-            let scanned = Self.scanDirectory()
+            let scanned = await Self.scanDirectory()
             guard !Task.isCancelled, let store = self else { return }
             await MainActor.run {
                 store.entries = scanned
@@ -89,7 +89,7 @@ final class DownloadsStore {
     }
 
     /// Sorted filesystem scan + xattr decode (newest first).
-    private nonisolated static func scanDirectory() -> [DownloadEntry] {
+    private nonisolated static func scanDirectory() async -> [DownloadEntry] {
         let dir = downloadsDirectory()
         let fileURLs = (try? FileManager.default.contentsOfDirectory(
             at: dir,
@@ -97,7 +97,12 @@ final class DownloadsStore {
             options: [.skipsHiddenFiles]
         )) ?? []
         let mediaURLs = fileURLs.filter { ["mp4", "m4a", "mp3", "webm", "opus"].contains($0.pathExtension.lowercased()) }
-        return mediaURLs.compactMap(makeEntry(from:)).sorted { $0.sortDate > $1.sortDate }
+        var entries: [DownloadEntry] = []
+        entries.reserveCapacity(mediaURLs.count)
+        for url in mediaURLs {
+            if let entry = await makeEntry(from: url) { entries.append(entry) }
+        }
+        return entries.sorted { $0.sortDate > $1.sortDate }
     }
 
     func thumbnail(forVideoID videoID: String) -> Data? {
@@ -127,7 +132,7 @@ final class DownloadsStore {
         // doesn't pin any actor-isolated reference.
         await Task.detached(priority: .utility) {
             let thumb = rawThumbnail.flatMap(Self.compressedThumbnail(_:))
-            let duration = Self.readDuration(at: fileURL)
+            let duration = await Self.readDuration(at: fileURL)
             let metadata = DownloadMetadata(
                 videoID: videoID,
                 title: title,
@@ -200,12 +205,17 @@ final class DownloadsStore {
     }
 
     /// Stat + xattr for one file; duration from xattr or AVURLAsset. Nil only if the file vanished.
-    private nonisolated static func makeEntry(from url: URL) -> DownloadEntry? {
+    private nonisolated static func makeEntry(from url: URL) async -> DownloadEntry? {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         let mtime = (attrs?[.modificationDate] as? Date) ?? .distantPast
         let metadata = readMetadata(at: url)
-        let duration = metadata?.duration ?? readDuration(at: url)
+        let duration: TimeInterval?
+        if let stored = metadata?.duration {
+            duration = stored
+        } else {
+            duration = await readDuration(at: url)
+        }
         return DownloadEntry(
             fileURL: url,
             metadata: metadata,
@@ -221,10 +231,11 @@ final class DownloadsStore {
     }
 
     /// Local-file duration via AVURLAsset; call only off-main.
-    nonisolated static func readDuration(at url: URL) -> TimeInterval? {
+    nonisolated static func readDuration(at url: URL) async -> TimeInterval? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let asset = AVURLAsset(url: url)
-        let seconds = asset.duration.seconds
+        guard let duration = try? await asset.load(.duration) else { return nil }
+        let seconds = duration.seconds
         return (seconds.isFinite && seconds > 0) ? seconds : nil
     }
 

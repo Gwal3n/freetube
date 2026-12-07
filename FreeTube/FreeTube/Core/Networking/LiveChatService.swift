@@ -10,7 +10,7 @@ protocol LiveChatServicing: Sendable {
 }
 
 /// Anonymous read-only live chat via InnerTube `get_live_chat`. No send path.
-final class LiveChatService: LiveChatServicing {
+nonisolated final class LiveChatService: LiveChatServicing {
     private let session: URLSession
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "LiveChatService")
 

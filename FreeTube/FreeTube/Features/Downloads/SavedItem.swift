@@ -5,7 +5,7 @@ import Foundation
 /// have no xattr (manually dropped into the Downloads folder, or written before the xattr
 /// migration).
 @available(iOS 17.0, *)
-struct SavedItem: Identifiable {
+nonisolated struct SavedItem: Identifiable {
     let id: String
     let videoID: String
     let title: String

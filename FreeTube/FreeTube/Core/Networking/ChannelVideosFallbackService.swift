@@ -3,7 +3,7 @@ import OSLog
 
 /// Channel Videos/Live fallback when YouTubeKit misses `lockupViewModel` tab items.
 @available(iOS 17.0, *)
-final class ChannelVideosFallbackService: Sendable {
+nonisolated final class ChannelVideosFallbackService: Sendable {
     private let session: URLSession
     private let client: YouTubeKitClient
     private let state = State()

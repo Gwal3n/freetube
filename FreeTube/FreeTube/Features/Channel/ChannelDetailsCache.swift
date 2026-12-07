@@ -20,7 +20,7 @@ nonisolated final class ChannelDetailsCache {
     }
 
     func details(for channelID: String, now: Date = .now) -> ChannelDetails? {
-        guard UserPreferences().cacheRecentChannelContent else { return nil }
+        guard UserPreferences.cachesRecentChannelContent else { return nil }
         guard let entry = entries[channelID] else { return nil }
         guard now.timeIntervalSince(entry.storedAt) < lifetime else {
             remove(channelID)
@@ -31,7 +31,7 @@ nonisolated final class ChannelDetailsCache {
     }
 
     func store(_ details: ChannelDetails, for channelID: String, now: Date = .now) {
-        guard UserPreferences().cacheRecentChannelContent else { return }
+        guard UserPreferences.cachesRecentChannelContent else { return }
         entries[channelID] = Entry(details: details, storedAt: now)
         touch(channelID)
         while order.count > capacity, let oldest = order.first {

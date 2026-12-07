@@ -1,6 +1,6 @@
 import Foundation
 
-struct SponsorBlockSegment: Hashable, Sendable {
+nonisolated struct SponsorBlockSegment: Hashable, Sendable {
     let id: String
     let startTime: TimeInterval
     let endTime: TimeInterval

@@ -21,7 +21,7 @@ extension NativeStreamServicing {
     func fetchCaptionTracks(videoID: String) async -> [VideoCaptionTrack] { [] }
 }
 
-final class NativeStreamService: NativeStreamServicing, @unchecked Sendable {
+nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked Sendable {
     private let cache: StreamURLCache
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "NativeStreamService")
 

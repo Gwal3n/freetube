@@ -34,7 +34,7 @@ extension ChannelServicing {
 }
 
 /// Channel header + tabs via YouTubeKit; caches the response instance for continuations.
-final class ChannelService: ChannelServicing {
+nonisolated final class ChannelService: ChannelServicing {
     private let client: YouTubeKitClient
     private let videosFallback: ChannelVideosFallbackService
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "ChannelService")

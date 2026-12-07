@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Keep user-picked playlist artwork small enough for SwiftData and JSON backups.
-enum PlaylistArtworkImage {
+nonisolated enum PlaylistArtworkImage {
     static func jpegData(from data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [

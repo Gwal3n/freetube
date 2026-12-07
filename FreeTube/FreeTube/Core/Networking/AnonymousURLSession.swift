@@ -1,7 +1,7 @@
 import Foundation
 
 /// Shared factory for cookie-free ephemeral `URLSession`s used by anonymous networking.
-enum AnonymousURLSession {
+nonisolated enum AnonymousURLSession {
     static func configuration(
         configure: ((URLSessionConfiguration) -> Void)? = nil
     ) -> URLSessionConfiguration {

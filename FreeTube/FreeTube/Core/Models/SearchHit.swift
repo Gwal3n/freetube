@@ -1,7 +1,7 @@
 import Foundation
 
 /// One row in a YouTube search response, in the order the server returned it.
-enum SearchHit: Identifiable, Hashable, Sendable {
+nonisolated enum SearchHit: Identifiable, Hashable, Sendable {
     case video(Video)
     case channel(Channel)
     case playlist(Playlist)

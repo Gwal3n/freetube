@@ -1,7 +1,7 @@
 import Foundation
 
 /// SponsorBlock segment categories supported by the first-party player integration.
-enum SponsorBlockCategory: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
+nonisolated enum SponsorBlockCategory: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
     case sponsor
     case selfPromotion = "selfpromo"
     case exclusiveAccess = "exclusive_access"

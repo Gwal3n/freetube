@@ -57,7 +57,7 @@ protocol VideoServicing: Sendable {
 }
 
 /// Wraps `VideoInfosResponse`, `VideoInfosWithDownloadFormatsResponse`, `MoreVideoInfosResponse`.
-final class VideoService: VideoServicing {
+nonisolated final class VideoService: VideoServicing {
     private let client: YouTubeKitClient
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "VideoService")
 

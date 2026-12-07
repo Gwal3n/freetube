@@ -1,7 +1,7 @@
 import Foundation
 
 /// Dependency-neutral access to YouTube's seek-preview sprite sheets.
-struct VideoStoryboard: @unchecked Sendable {
+nonisolated struct VideoStoryboard: @unchecked Sendable {
     struct Tile: Sendable {
         let url: URL
         let column: Int

@@ -63,6 +63,11 @@ struct UserPreferences {
     @AppStorage("prefetchVideoDetails") var prefetchVideoDetails: Bool = true
     @AppStorage("cacheRecentVideoContent") var cacheRecentVideoContent: Bool = true
     @AppStorage("cacheRecentChannelContent") var cacheRecentChannelContent: Bool = true
+
+    /// `@AppStorage` reads `UserDefaults`, so caches off the main actor can read the same flag.
+    nonisolated static var cachesRecentChannelContent: Bool {
+        UserDefaults.standard.object(forKey: "cacheRecentChannelContent") as? Bool ?? true
+    }
     @AppStorage("allowAudioMixing") var allowAudioMixing: Bool = false
     @AppStorage("captionBackgroundEnabled") var captionBackgroundEnabled: Bool = true
     @AppStorage("captionTextScale") var captionTextScale: Double = 1.0
