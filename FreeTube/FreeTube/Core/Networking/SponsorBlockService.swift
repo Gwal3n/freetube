@@ -12,7 +12,7 @@ extension SponsorBlockServicing {
 
 /// Read-only SponsorBlock client. Lookups use the service's k-anonymity endpoint and never report
 /// skips, views, votes, or any other playback activity back to SponsorBlock.
-final class SponsorBlockService: SponsorBlockServicing, @unchecked Sendable {
+nonisolated final class SponsorBlockService: SponsorBlockServicing, @unchecked Sendable {
     private final class CacheEntry: NSObject {
         let segments: [SponsorBlockSegment]
 

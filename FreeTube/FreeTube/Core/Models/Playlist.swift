@@ -14,7 +14,7 @@ nonisolated struct Playlist: Identifiable, Hashable, Sendable {
     let isOwnedByUser: Bool
 }
 
-extension Playlist {
+nonisolated extension Playlist {
     /// YouTube Mixes (`RD…` list IDs) are generated and open-ended; their reported video
     /// count is meaningless, often zero. `RDCLAK…` lists are finite YouTube Music albums.
     var isMix: Bool {

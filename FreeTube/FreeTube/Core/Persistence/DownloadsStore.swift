@@ -292,5 +292,5 @@ struct DownloadEntry: Identifiable, Sendable {
 
     /// Date used for the newest-first sort. Prefer metadata when available (matches the
     /// previous SwiftData behavior), fall back to file modification time for orphans.
-    var sortDate: Date { metadata?.downloadedAt ?? modifiedAt }
+    nonisolated var sortDate: Date { metadata?.downloadedAt ?? modifiedAt }
 }

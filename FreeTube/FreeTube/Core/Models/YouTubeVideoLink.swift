@@ -1,7 +1,7 @@
 import Foundation
 
 /// Parses a YouTube video link without making a request or accepting arbitrary hosts.
-enum YouTubeVideoLink {
+nonisolated enum YouTubeVideoLink {
     /// A playable placeholder while metadata loads independently of stream resolution.
     static func playbackSeed(for id: String) -> Video {
         Video(
