@@ -223,14 +223,13 @@ private struct SelectableCommentText: UIViewRepresentable {
 
         func textView(
             _ textView: UITextView,
-            shouldInteractWith url: URL,
-            in characterRange: NSRange,
-            interaction: UITextItemInteraction
-        ) -> Bool {
-            guard url.scheme == "freetube-seek",
-                  let seconds = TimeInterval(url.host ?? "") else { return true }
-            onSeek?(seconds)
-            return false
+            primaryActionFor textItem: UITextItem,
+            defaultAction: UIAction
+        ) -> UIAction? {
+            guard case .link(let url) = textItem.content,
+                  url.scheme == "freetube-seek",
+                  let seconds = TimeInterval(url.host ?? "") else { return nil }
+            return UIAction { [weak self] _ in self?.onSeek?(seconds) }
         }
     }
 }

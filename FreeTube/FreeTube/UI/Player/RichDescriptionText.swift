@@ -101,16 +101,14 @@ struct RichDescriptionText: UIViewRepresentable {
 
         func textView(
             _ textView: UITextView,
-            shouldInteractWith url: URL,
-            in characterRange: NSRange,
-            interaction: UITextItemInteraction
-        ) -> Bool {
+            primaryActionFor textItem: UITextItem,
+            defaultAction: UIAction
+        ) -> UIAction? {
+            guard case .link(let url) = textItem.content else { return nil }
             if url.scheme == "freetube-seek", let seconds = TimeInterval(url.host ?? "") {
-                onSeek(seconds)
-            } else {
-                openURL?(url)
+                return UIAction { [weak self] _ in self?.onSeek(seconds) }
             }
-            return false
+            return UIAction { [weak self] _ in self?.openURL?(url) }
         }
     }
 }
