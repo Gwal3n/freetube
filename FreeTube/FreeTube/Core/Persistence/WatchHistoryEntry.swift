@@ -85,7 +85,7 @@ nonisolated struct WatchHistorySummary: Sendable {
 
 /// Sendable read model used by the paginated History UI. SwiftData model instances stay bound to
 /// their model context and never cross the persistence actor boundary.
-struct WatchHistorySnapshot: Identifiable, Sendable, Codable {
+nonisolated struct WatchHistorySnapshot: Identifiable, Sendable, Codable {
     var id: String { videoID }
     let videoID: String
     let title: String

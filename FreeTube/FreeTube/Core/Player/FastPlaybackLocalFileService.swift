@@ -371,23 +371,34 @@ final class FastPlaybackLocalFileService {
 
     private static func export(_ exporter: AVAssetExportSession) async throws {
         try Task.checkCancellation()
+        let session = ExportSessionBox(exporter)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                exporter.exportAsynchronously {
-                    Task { @MainActor in
-                        switch exporter.status {
-                        case .completed:
-                            continuation.resume()
-                        case .cancelled:
-                            continuation.resume(throwing: CancellationError())
-                        default:
-                            continuation.resume(throwing: exporter.error ?? Failure.exportFailed)
-                        }
+                // Read the exporter's result on the queue that reports it: hopping to the main actor
+                // would carry the non-Sendable session across, and a continuation resumes anywhere.
+                session.session.exportAsynchronously {
+                    switch session.session.status {
+                    case .completed:
+                        continuation.resume()
+                    case .cancelled:
+                        continuation.resume(throwing: CancellationError())
+                    default:
+                        continuation.resume(throwing: session.session.error ?? Failure.exportFailed)
                     }
                 }
             }
         } onCancel: {
-            Task { @MainActor in exporter.cancelExport() }
+            session.session.cancelExport()
+        }
+    }
+
+    /// Carries the export session across the cancellation handler's `@Sendable` closures; the
+    /// session is only ever used for its own status and cancel calls.
+    private nonisolated final class ExportSessionBox: @unchecked Sendable {
+        let session: AVAssetExportSession
+
+        init(_ session: AVAssetExportSession) {
+            self.session = session
         }
     }
 
