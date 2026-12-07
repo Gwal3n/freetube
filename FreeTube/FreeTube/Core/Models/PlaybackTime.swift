@@ -23,9 +23,12 @@ nonisolated enum PlaybackTime {
         "-" + label(whole(seconds), keepsHours: false)
     }
 
+    /// Clamped before the conversion: `Int(_:)` traps on a value past `Int`'s range, and a
+    /// `SavedMoment` time comes from a backup file.
     private static func whole(_ seconds: TimeInterval, rounds: Bool = false) -> Int {
         guard seconds.isFinite else { return 0 }
-        return max(0, Int(rounds ? seconds.rounded() : seconds.rounded(.towardZero)))
+        let value = rounds ? seconds.rounded() : seconds.rounded(.towardZero)
+        return Int(min(max(0, value), Double(Int32.max)))
     }
 
     private static func label(_ total: Int, keepsHours: Bool) -> String {

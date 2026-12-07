@@ -607,7 +607,8 @@ property optional or give it a default (as `WatchHistoryEntry.channelID` and `du
 a mandatory `@Attribute(.unique)` column. `PersistenceController` is the backstop, not the plan: a store the
 model cannot read is renamed `<name>.unreadable-<timestamp>` and the app starts with an empty store (local
 playlists included), while a transient open failure keeps the store and runs only that session in memory. Both
-write a timestamp that Diagnostics reads.
+write a timestamp under `PersistenceController.recoveredAtKey` / `unavailableAtKey`. Nothing reads these yet:
+the user is not told a reset happened, which is the open item for the store-notice change.
 
 
 `PlaybackQueueSnapshot` (originally planned) was not implemented — the queue is reconstructed from recommendations on each play.

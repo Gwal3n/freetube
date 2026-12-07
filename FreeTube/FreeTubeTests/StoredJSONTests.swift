@@ -38,6 +38,36 @@ final class StoredJSONTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: StoredJSON.quarantineKey(for: key)), "{ \"channels\": 3 }")
     }
 
+    func testRepeatedLoadsOfTheSameBlobKeepOneCopy() {
+        let key = "com.leshko.freetube.savedMoments.v1"
+        let original = Data("unreadable".utf8)
+        defaults.set(original, forKey: key)
+
+        _ = StoredJSON.load([SavedMoment].self, key: key, defaults: defaults)
+        _ = StoredJSON.load([SavedMoment].self, key: key, defaults: defaults)
+
+        let copies = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(key + ".unreadable") }
+        XCTAssertEqual(copies.count, 1)
+        XCTAssertEqual(defaults.data(forKey: StoredJSON.quarantineKey(for: key)), original)
+    }
+
+    func testAnotherUnreadableBlobKeepsTheOlderCopy() {
+        let key = "com.leshko.freetube.savedMoments.v1"
+        let first = Data("first".utf8)
+        let second = Data("second".utf8)
+        defaults.set(first, forKey: key)
+        _ = StoredJSON.load([SavedMoment].self, key: key, defaults: defaults)
+
+        defaults.set(second, forKey: key)
+        _ = StoredJSON.load([SavedMoment].self, key: key, defaults: defaults)
+
+        XCTAssertEqual(defaults.data(forKey: StoredJSON.quarantineKey(for: key)), second)
+        let older = defaults.dictionaryRepresentation().keys
+            .first { $0.hasPrefix(key + ".unreadable-") }
+        XCTAssertNotNil(older)
+        XCTAssertEqual(older.flatMap { defaults.data(forKey: $0) }, first)
+    }
+
     func testReadableBlobIsReturnedAndNotQuarantined() throws {
         let key = "com.leshko.freetube.savedMoments.v1"
         let moments = [SavedMoment(id: UUID(), video: Self.video, time: 42, label: nil, savedAt: .now)]

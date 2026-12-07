@@ -719,6 +719,7 @@ struct FullScreenPlayer: View {
                 guard !player.chapters.isEmpty else { return }
                 withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
                     player.togglePanel(.chapters)
+                    panelExpansion = 0
                 }
                 showPlayerControls()
             },
