@@ -1,6 +1,6 @@
 import Foundation
 
-struct LocalPlaylistSnapshot: Identifiable, Hashable, Sendable {
+nonisolated struct LocalPlaylistSnapshot: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let descriptionText: String?

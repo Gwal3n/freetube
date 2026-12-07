@@ -1,6 +1,6 @@
 import Foundation
 
-struct Playlist: Identifiable, Hashable, Sendable {
+nonisolated struct Playlist: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let channelID: String?

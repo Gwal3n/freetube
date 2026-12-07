@@ -18,7 +18,7 @@ nonisolated struct Video: Identifiable, Hashable, Sendable, Codable {
     let isShort: Bool
 }
 
-extension Video {
+nonisolated extension Video {
     /// Forwarding initializer that defaults `publishedRelative` to nil. Keeps the dozen
     /// existing call sites that construct `Video` literally (in VideoService, PlaybackResolver,
     init(
@@ -53,7 +53,7 @@ extension Video {
     }
 }
 
-extension Video {
+nonisolated extension Video {
     /// Public timestamp link only. Never share or persist the signed playback stream URL.
     func youtubeShareURL(at time: TimeInterval) -> URL? {
         guard YouTubeVideoLink.videoID(from: id, allowBareID: true) != nil,

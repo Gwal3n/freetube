@@ -1,6 +1,6 @@
 import Foundation
 
-enum ChannelVideoSort: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum ChannelVideoSort: String, CaseIterable, Identifiable, Sendable {
     case newest
     case popular
     case oldest
