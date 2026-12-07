@@ -5,7 +5,14 @@ import SwiftUI
 @available(iOS 17.0, *)
 @MainActor
 final class AppEnvironment {
-    let playerStateManager = PlayerStateManager()
+    let playerStateManager = PlayerStateManager(
+        queue: QueueManager(),
+        resolver: PlaybackResolver(downloads: DownloadManager.shared),
+        sponsorBlockService: SponsorBlockService(),
+        videoService: VideoService(),
+        playlistService: PlaylistService(),
+        preferences: UserPreferences()
+    )
     let appVisitState = AppVisitState()
 
     init() {

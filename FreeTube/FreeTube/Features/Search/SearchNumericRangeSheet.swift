@@ -362,7 +362,7 @@ struct SearchNumericRangeSheet: View {
         return Int(digits.prefix(15))
     }
 
-    private static func grouped(_ value: Int) -> String {
+    nonisolated private static func grouped(_ value: Int) -> String {
         value.formatted(.number.grouping(.automatic))
     }
 
@@ -405,7 +405,7 @@ struct SearchNumericRangeSheet: View {
         }
     }
 
-    private static func abbreviated(_ value: Int) -> String {
+    nonisolated private static func abbreviated(_ value: Int) -> String {
         value.formatted(.number.notation(.compactName))
     }
 }

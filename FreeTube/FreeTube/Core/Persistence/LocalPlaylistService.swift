@@ -1,7 +1,7 @@
 import Foundation
 
 @available(iOS 17.0, *)
-final class LocalPlaylistService: Sendable {
+nonisolated final class LocalPlaylistService: Sendable {
     private let writer: LocalPlaylistWriter
     private let remoteService: any PlaylistServicing
     private let videoService: any VideoServicing

@@ -10,7 +10,7 @@ final class PlaybackResolver: PlaybackResolving {
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "PlaybackResolver")
 
     init(
-        downloads: DownloadManagerLike = DownloadManager.shared,
+        downloads: any DownloadManagerLike,
         nativeStreams: any NativeStreamServicing = NativeStreamService(),
         videoService: any VideoServicing = VideoService()
     ) {

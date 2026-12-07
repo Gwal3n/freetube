@@ -229,12 +229,12 @@ final class PlayerStateManager {
     var audioInterruptionObserver: NSObjectProtocol?
     var interruptedPlaybackSessionID: Int?
     init(
-        queue: QueueManager = QueueManager(),
-        resolver: any PlaybackResolving = PlaybackResolver(),
-        sponsorBlockService: any SponsorBlockServicing = SponsorBlockService(),
-        videoService: any VideoServicing = VideoService(),
-        playlistService: any PlaylistServicing = PlaylistService(),
-        preferences: UserPreferences = UserPreferences()
+        queue: QueueManager,
+        resolver: any PlaybackResolving,
+        sponsorBlockService: any SponsorBlockServicing,
+        videoService: any VideoServicing,
+        playlistService: any PlaylistServicing,
+        preferences: UserPreferences
     ) {
         self.queue = queue
         self.resolver = resolver
