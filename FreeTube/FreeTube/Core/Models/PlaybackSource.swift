@@ -1,6 +1,6 @@
 import Foundation
 
-enum PlaybackSource: Sendable, Hashable {
+nonisolated enum PlaybackSource: Sendable, Hashable {
     case direct(URL)
     case localFile(URL)
     /// Separate video-only + audio-only streams that the player must stitch together via

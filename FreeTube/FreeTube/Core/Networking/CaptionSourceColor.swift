@@ -1,7 +1,7 @@
 import Foundation
 
 /// Converts source caption foreground colors to RGB without pulling UI types into the service layer.
-enum CaptionSourceColor {
+nonisolated enum CaptionSourceColor {
     static func rgb(from value: Any?) -> UInt32? {
         if let number = value as? NSNumber {
             let raw = number.int64Value

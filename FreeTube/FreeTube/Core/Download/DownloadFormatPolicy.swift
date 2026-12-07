@@ -1,7 +1,7 @@
 import Foundation
 
 @available(iOS 17.0, *)
-enum DownloadFormatPolicy {
+nonisolated enum DownloadFormatPolicy {
     /// Highest-resolution progressive format within the user's quality limit.
     static func pickBestProgressive(formats: [VideoFormat], maxHeight: Int) -> VideoFormat? {
         formats

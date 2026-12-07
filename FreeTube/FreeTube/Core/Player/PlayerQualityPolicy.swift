@@ -3,7 +3,7 @@ import Foundation
 
 /// Applies the selected HLS resolution ceilings without replacing the current item.
 @available(iOS 17.0, *)
-enum PlayerQualityPolicy {
+nonisolated enum PlayerQualityPolicy {
     static func apply(
         to item: AVPlayerItem,
         quality: VideoQuality,

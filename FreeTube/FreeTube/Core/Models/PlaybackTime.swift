@@ -1,7 +1,7 @@
 import Foundation
 
 /// A playback position or length, written `m:ss`, or `h:mm:ss` from an hour.
-enum PlaybackTime {
+nonisolated enum PlaybackTime {
     /// Truncated to the second, where a label names an exact frame.
     static func position(_ seconds: TimeInterval) -> String {
         label(whole(seconds), keepsHours: false)

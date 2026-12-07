@@ -1,6 +1,6 @@
 import Foundation
 
-struct NativeStreamResult: Sendable {
+nonisolated struct NativeStreamResult: Sendable {
     enum MediaKind: Sendable, Equatable {
         case hls
         case direct

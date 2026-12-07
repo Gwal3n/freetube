@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-enum VideoQuality: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum VideoQuality: String, CaseIterable, Identifiable, Sendable {
     case auto
     case p144 = "144p"
     case p240 = "240p"

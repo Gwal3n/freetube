@@ -1,7 +1,7 @@
 import Foundation
 
 /// Adapted from YouTubeKit's `DownloadFormat`. Service layer translates the YouTubeKit type into this.
-struct VideoFormat: Identifiable, Hashable, Sendable {
+nonisolated struct VideoFormat: Identifiable, Hashable, Sendable {
     let id: String
     let url: URL?
     let mimeType: String

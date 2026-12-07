@@ -1,7 +1,7 @@
 import Foundation
 
 /// Binary-plist xattr payload for a downloaded media file (URL/size come from the filesystem).
-struct DownloadMetadata: Codable, Sendable {
+nonisolated struct DownloadMetadata: Codable, Sendable {
     let videoID: String
     let title: String
     let channelName: String

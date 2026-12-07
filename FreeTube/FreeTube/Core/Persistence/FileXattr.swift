@@ -1,7 +1,7 @@
 import Foundation
 
 /// POSIX xattr helpers. Always use `fileSystemRepresentation` (not `URL.path`) for APFS paths.
-enum FileXattr {
+nonisolated enum FileXattr {
     static func read(key: String, at url: URL) -> Data? {
         url.withUnsafeFileSystemRepresentation { cPath -> Data? in
             guard let cPath else { return nil }
