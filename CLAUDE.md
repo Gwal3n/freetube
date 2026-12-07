@@ -602,10 +602,9 @@ and a rejected strategy is excluded before requesting the next candidate.
 Downloads are not a `@Model` — a finished file lives in Documents with its metadata in an xattr
 (`DownloadsStore`).
 
-**The store is versioned.** `StoreSchemaV1` (in `StoreSchema.swift`) freezes the models as first shipped and
-`StoreMigrationPlan` is passed to `ModelContainer`. A model change adds `StoreSchemaV2` and a `MigrationStage`
-in the same commit. Never add a mandatory `@Attribute(.unique)` column without a stage that fills it. The store
-file is never moved or deleted by the app; if it cannot be opened, that session runs in memory.
+**A model change must keep the existing store openable.** Add only optional or defaulted properties, which
+SwiftData migrates on its own. Never add a mandatory `@Attribute(.unique)` column. If the store still cannot
+open, `PersistenceController` runs that session in memory and leaves the file on disk.
 
 
 `PlaybackQueueSnapshot` (originally planned) was not implemented — the queue is reconstructed from recommendations on each play.

@@ -13,21 +13,23 @@ nonisolated enum PersistenceController {
         // model registered here anymore. Existing installs with stale `DownloadedVideo` tables in
         // the on-disk SQLite store are left untouched; SwiftData ignores tables for models that
         // aren't in the active schema.
-        let schema = Schema(versionedSchema: StoreSchemaV1.self)
+        let schema = Schema([
+            WatchHistoryEntry.self,
+            SearchHistoryEntry.self,
+            FavoriteVideo.self,
+            FavoritePlaylist.self,
+            SubscriptionFeedEntry.self,
+            LocalPlaylistRecord.self,
+            LocalPlaylistVideoRecord.self,
+            LocalPlaylistRefreshJob.self
+        ])
         do {
-            return try ModelContainer(
-                for: schema,
-                migrationPlan: StoreMigrationPlan.self,
-                configurations: [ModelConfiguration(schema: schema)]
-            )
+            return try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema)])
         } catch {
-            // The store file is never moved or deleted here: a later build may be able to open it.
-            // This session runs in memory, so what it writes does not survive a relaunch.
+            // The store file is left on disk. This session runs in memory, so it does not survive a relaunch.
             log.fault("Failed to open the store, running in memory: \(String(describing: error), privacy: .public)")
-            return try! ModelContainer(
-                for: schema,
-                configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
-            )
+            let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            return try! ModelContainer(for: schema, configurations: [memory])
         }
     }()
 }
