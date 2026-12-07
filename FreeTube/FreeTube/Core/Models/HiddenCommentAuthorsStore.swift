@@ -79,9 +79,6 @@ final class HiddenCommentAuthorsStore {
     }
 
     private static func readEntries() -> [Entry] {
-        guard let text = UserDefaults.standard.string(forKey: defaultsKey),
-              let data = text.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        return decoded
+        StoredJSON.load([Entry].self, textKey: defaultsKey) ?? []
     }
 }

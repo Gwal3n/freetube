@@ -15,12 +15,8 @@ final class SavedMomentStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.defaultsKey),
-           let stored = try? JSONDecoder().decode([SavedMoment].self, from: data) {
-            moments = stored.sorted { $0.savedAt > $1.savedAt }
-        } else {
-            moments = []
-        }
+        let stored = StoredJSON.load([SavedMoment].self, key: Self.defaultsKey, defaults: defaults) ?? []
+        moments = stored.sorted { $0.savedAt > $1.savedAt }
     }
 
     @discardableResult

@@ -205,11 +205,7 @@ nonisolated final class LocalSubscriptionStore {
     }
 
     nonisolated private static func readPersisted() -> [LocalSubscription] {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let values = try? JSONDecoder().decode([LocalSubscription].self, from: data) else {
-            return []
-        }
-        return values
+        StoredJSON.load([LocalSubscription].self, key: defaultsKey) ?? []
     }
 
     /// Small RFC 4180-style parser supporting quoted titles, embedded commas, escaped quotes,

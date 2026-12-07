@@ -153,9 +153,6 @@ final class VideoBlocklist {
     }
 
     private static func readRules() -> Rules {
-        guard let text = UserDefaults.standard.string(forKey: defaultsKey),
-              let data = text.data(using: .utf8),
-              let rules = try? JSONDecoder().decode(Rules.self, from: data) else { return Rules() }
-        return rules
+        StoredJSON.load(Rules.self, textKey: defaultsKey) ?? Rules()
     }
 }

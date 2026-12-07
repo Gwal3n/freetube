@@ -16,10 +16,7 @@ nonisolated final class LocalSubscriptionGroupStore {
     }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
-           let saved = try? JSONDecoder().decode([SubscriptionGroup].self, from: data) {
-            storedGroups = saved
-        }
+        storedGroups = StoredJSON.load([SubscriptionGroup].self, key: Self.defaultsKey) ?? []
     }
 
     @discardableResult
