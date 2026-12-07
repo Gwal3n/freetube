@@ -40,8 +40,7 @@ enum LocalSubscriptionImportError: LocalizedError {
 /// account state: remote YouTube changes cannot alter the device-local list.
 @available(iOS 17.0, *)
 @Observable
-@MainActor
-final class LocalSubscriptionStore {
+nonisolated final class LocalSubscriptionStore {
     static let shared = LocalSubscriptionStore()
 
     nonisolated private static let defaultsKey = "com.leshko.freetube.localSubscriptions.v1"

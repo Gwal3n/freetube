@@ -1,8 +1,7 @@
 import Foundation
 
 @available(iOS 17.0, *)
-@MainActor
-final class ChannelDetailsCache {
+nonisolated final class ChannelDetailsCache {
     static let shared = ChannelDetailsCache()
 
     private struct Entry {

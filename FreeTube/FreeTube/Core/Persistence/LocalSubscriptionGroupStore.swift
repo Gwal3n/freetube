@@ -4,8 +4,7 @@ import Observation
 /// Persists group membership independently of YouTube and the subscription-feed cache.
 @available(iOS 17.0, *)
 @Observable
-@MainActor
-final class LocalSubscriptionGroupStore {
+nonisolated final class LocalSubscriptionGroupStore {
     static let shared = LocalSubscriptionGroupStore()
 
     nonisolated private static let defaultsKey = "com.leshko.freetube.subscriptionGroups.v1"

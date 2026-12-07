@@ -2,7 +2,7 @@ import Foundation
 
 /// Builds the device-local feed with bounded fan-out. A failed channel never fails the entire
 /// refresh and never erases that channel's last known cached videos.
-final class SubscriptionFeedService: SubscriptionFeedServicing {
+nonisolated final class SubscriptionFeedService: SubscriptionFeedServicing {
     private enum ChannelResult: Sendable {
         case success(channelID: String, videos: [Video])
         case failure(LocalSubscription)
