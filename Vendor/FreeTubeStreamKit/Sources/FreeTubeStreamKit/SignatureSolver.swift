@@ -48,6 +48,9 @@ class SignatureSolver {
             globalThis.navigator = {
                 userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
             };
+            // The `player_ias` build registers a Closure-library dispose hook while its functions
+            // are evaluated; without it the evaluation throws before any signature is solved.
+            globalThis.Object.prototype.addOnDisposeCallback = function () {};
             const window = Object.assign(Object.create(null), globalThis);
             window.location = new URL("https://www.youtube.com/watch?v=youtubekit-wins");
             const document = {};

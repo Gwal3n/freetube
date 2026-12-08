@@ -25,7 +25,6 @@ final class AppEnvironment {
         RemoteCommandCenter.wire(to: playerStateManager)
         BackgroundDownloadCoordinator.shared.registerBackgroundTasks()
         BackgroundDownloadCoordinator.shared.resumePending()
-        Task { await DownloadProbe.run() }
         // Explicit local-playlist metadata jobs are app-owned, not tied to a playlist screen.
         // The saved per-video checkpoint lets an interrupted session resume on relaunch.
         Task { await LocalPlaylistRefreshCoordinator.shared.resumePending() }
