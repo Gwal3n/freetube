@@ -14,7 +14,7 @@ nonisolated final class NativeHLSDownloadService: @unchecked Sendable {
     init(session: URLSession? = nil) {
         self.session = session ?? AnonymousURLSession.make {
             $0.urlCache = nil
-            // A segment group runs up to 16 requests at once; the default cap of 6 per host
+            // A segment group runs several requests at once; the default cap of 6 per host
             // would hold the rest behind idle connections.
             $0.httpMaximumConnectionsPerHost = 16
         }

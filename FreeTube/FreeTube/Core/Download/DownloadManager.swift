@@ -9,6 +9,11 @@ import SwiftData
 final class DownloadManager {
     static let shared = DownloadManager()
 
+    /// Concurrent transfers per download. An HLS segment costs about 1.5 s of server wait on top
+    /// of its transfer, so a handful of connections keeps the link busy without multiplying that
+    /// wait; more connections only split the same throughput.
+    private static let parallelTransfers = 8
+
     private(set) var activeTasks: [DownloadTaskSnapshot] = []
     private(set) var progressByVideoID: [String: Double] = [:]
     /// Phase label such as "video", "audio", or "muxing".
@@ -576,7 +581,7 @@ final class DownloadManager {
             to: destination,
             client: client,
             sourceLabel: sourceLabel,
-            concurrency: max(1, min(16, preferences.concurrentFragments)),
+            concurrency: Self.parallelTransfers,
             onProgress: reportProgress
         )
     }
@@ -691,14 +696,13 @@ final class DownloadManager {
             return
         }
 
-        let fragmentCount = max(1, min(16, preferences.concurrentFragments))
-        log.info("native-download[\(video.id, privacy: .public)] native HLS transfer concurrency=\(fragmentCount, privacy: .public)")
+        log.info("native-download[\(video.id, privacy: .public)] native HLS transfer concurrency=\(Self.parallelTransfers, privacy: .public)")
         try await NativeHLSDownloadService().download(
             manifestURL: source.url,
             destination: destination,
             maximumHeight: quality.heightCap ?? 1080,
             audioOnly: audioOnly,
-            concurrency: fragmentCount
+            concurrency: Self.parallelTransfers
         ) { [weak self] progress in
             guard let self else { return }
             Task { @MainActor in

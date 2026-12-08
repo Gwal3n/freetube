@@ -347,9 +347,4 @@ final class SettingsViewModel {
     func clearLogFiles() {
         LogFileWriter.shared.clearAllLogs()
     }
-
-    var concurrentFragments: Int {
-        get { preferences.concurrentFragments }
-        set { preferences.concurrentFragments = newValue }
-    }
 }

@@ -24,12 +24,6 @@ struct DownloadsSettingsScreen: View {
                 Toggle("Allow cellular downloads", isOn: Bindable(model).allowCellularDownloads)
                     .tint(settingsToggleTint)
                     .settingsSearchRow("Allow cellular downloads")
-                Picker("Simultaneous connections", selection: Bindable(model).concurrentFragments) {
-                    ForEach([1, 2, 4, 8, 16], id: \.self) { value in
-                        Text(value == 1 ? "1 (sequential)" : "\(value)").tag(value)
-                    }
-                }
-                .settingsSearchRow("Simultaneous connections")
             } header: {
                 Text("Downloads")
             } footer: {

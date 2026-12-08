@@ -84,7 +84,6 @@ struct UserPreferences {
     @AppStorage("appearanceMode") var appearanceModeRaw: String = AppearanceMode.dark.rawValue
     @AppStorage("appAccentPreset") var appAccentPresetRaw: String = AppAccentPreset.classic.rawValue
     @AppStorage("appFontPreset") var appFontPresetRaw: String = AppFontPreset.system.rawValue
-    @AppStorage("concurrentFragments") var concurrentFragments: Int = 8
     /// Distinct from the legacy per-video `playbackRate` key; defaults to 1x.
     @AppStorage("defaultPlaybackRate") var defaultPlaybackRate: Double = 1.0
     @AppStorage("customPlaybackSpeeds") var customPlaybackSpeedsRaw: String = ""

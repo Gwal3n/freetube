@@ -3403,13 +3403,6 @@
       "fr" : { "stringUnit" : { "state" : "translated", "value" : "Aléatoire" } },
       "ru" : { "stringUnit" : { "state" : "translated", "value" : "Перемешать" } }
     } },
-    "Simultaneous connections" : { "localizations" : {
-      "de" : { "stringUnit" : { "state" : "translated", "value" : "Gleichzeitige Verbindungen" } },
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Simultaneous connections" } },
-      "es" : { "stringUnit" : { "state" : "translated", "value" : "Conexiones simultáneas" } },
-      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Connexions simultanées" } },
-      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Одновременные соединения" } }
-    } },
     "Skip Backward 15s" : { "localizations" : {
       "de" : { "stringUnit" : { "state" : "translated", "value" : "15 Sek. zurück" } },
       "en" : { "stringUnit" : { "state" : "translated", "value" : "Skip Backward 15s" } },

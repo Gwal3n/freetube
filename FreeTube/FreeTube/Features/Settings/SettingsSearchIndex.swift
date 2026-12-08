@@ -242,7 +242,7 @@ enum SettingsSearchIndex {
             "Import Playlist Archive", "Import Playlist CSV Files"
         ]),
         Group(destination: .downloads, titles: [
-            "Downloads", "Default quality", "Allow cellular downloads", "Simultaneous connections"
+            "Downloads", "Default quality", "Allow cellular downloads"
         ]),
         Group(destination: .privacy, titles: [
             "Privacy", "Save recent searches", "Searches to keep", "Save recent channels", "Channels to keep"
