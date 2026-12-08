@@ -4,11 +4,29 @@ import Foundation
 @available(iOS 17.0, *)
 nonisolated enum RangedMediaDownloadService {
     private static let probeLength: Int64 = 64 * 1024
-    private static let chunkLength: Int64 = 2 * 1024 * 1024
+    // Each request to googlevideo costs about 1.5 s before the first byte, so a chunk has to be
+    // big enough to amortize that: 92 KB HLS segments spent more time waiting than transferring.
+    private static let chunkLength: Int64 = 4 * 1024 * 1024
     private static let maximumConcurrentChunks = 8
 
     private enum RangeError: Error {
         case invalidResponse
+    }
+
+    /// Total length from a one-byte ranged probe; nil when the server ignores Range.
+    static func probeTotalBytes(request: URLRequest) async -> Int64? {
+        var ranged = request
+        ranged.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        ranged.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let session = AnonymousURLSession.make { $0.urlCache = nil }
+        defer { session.invalidateAndCancel() }
+        guard let (_, response) = try? await session.data(for: ranged),
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 206,
+              let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
+              let total = contentRange.split(separator: "/").last.flatMap({ Int64($0) }),
+              total > 0 else { return nil }
+        return total
     }
 
     /// Returns false without creating `destination` when the server does not support ranges.
@@ -16,14 +34,16 @@ nonisolated enum RangedMediaDownloadService {
         request: URLRequest,
         to destination: URL,
         totalBytes: Int64,
+        concurrency: Int = maximumConcurrentChunks,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws -> Bool {
         guard totalBytes > probeLength else { return false }
         try Task.checkCancellation()
 
+        let parallelChunks = max(1, min(16, concurrency))
         let session = AnonymousURLSession.make {
             $0.urlCache = nil
-            $0.httpMaximumConnectionsPerHost = maximumConcurrentChunks
+            $0.httpMaximumConnectionsPerHost = parallelChunks
         }
         defer { session.invalidateAndCancel() }
 
@@ -56,7 +76,7 @@ nonisolated enum RangedMediaDownloadService {
             }
 
             try await withThrowingTaskGroup(of: (Int64, Data).self) { group in
-                for range in ranges.prefix(maximumConcurrentChunks) {
+                for range in ranges.prefix(parallelChunks) {
                     group.addTask {
                         guard let data = try await fetchRange(
                             request: request, session: session,
@@ -65,7 +85,7 @@ nonisolated enum RangedMediaDownloadService {
                         return (range.start, data)
                     }
                 }
-                var next = min(maximumConcurrentChunks, ranges.count)
+                var next = min(parallelChunks, ranges.count)
                 while let (offset, data) = try await group.next() {
                     try Task.checkCancellation()
                     try handle.seek(toOffset: UInt64(offset))

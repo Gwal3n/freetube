@@ -576,6 +576,7 @@ final class DownloadManager {
             to: destination,
             client: client,
             sourceLabel: sourceLabel,
+            concurrency: max(1, min(16, preferences.concurrentFragments)),
             onProgress: reportProgress
         )
     }

@@ -40,20 +40,26 @@ final class DownloadSourceSelector {
         }
     }
 
-    /// Give explicit 1440p/2160p downloads a chance at paired streams before falling back to
-    /// the usual HLS-first resolver. HLS can otherwise hide an available higher resolution.
+    /// Downloads take direct streams, not HLS. An HLS download is hundreds of small segment
+    /// requests (240 for a 11-minute video), and their per-request latency, not bandwidth, sets
+    /// the speed; the same bytes over a ranged transfer arrive several times faster.
     func nativeSource(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
         let service = NativeStreamService()
-        if !video.isLive, (quality.heightCap ?? 0) > 1080 {
+        if !video.isLive {
             do {
+                if quality == .audioOnly {
+                    let source = try await service.resolveProgressive(video: video, quality: quality)
+                    log.info("native-download[\(video.id, privacy: .public)] selected direct audio source")
+                    return source
+                }
                 let source = try await service.resolvePaired(video: video, quality: quality)
-                log.info("native-download[\(video.id, privacy: .public)] selected high-resolution paired source")
+                log.info("native-download[\(video.id, privacy: .public)] selected direct paired source")
                 return source
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 let nsError = error as NSError
-                log.notice("native-download[\(video.id, privacy: .public)] high-resolution pair unavailable; trying HLS: \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
+                log.notice("native-download[\(video.id, privacy: .public)] no direct source (\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)); trying HLS")
             }
         }
         return try await service.resolve(video: video, quality: quality)

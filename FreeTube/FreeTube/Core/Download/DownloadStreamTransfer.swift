@@ -15,6 +15,7 @@ final class DownloadStreamTransfer {
         to destination: URL,
         client: DownloadClientIdentity?,
         sourceLabel: String,
+        concurrency: Int = 8,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws {
         try? FileManager.default.removeItem(at: destination)
@@ -32,13 +33,20 @@ final class DownloadStreamTransfer {
         let startedAt = Date()
 
         // Parallel ranges for every direct stream: googlevideo serves one connection far below
-        // what the link carries, which is what made video transfers crawl.
+        // what the link carries, which is what made video transfers crawl. `clen` is usually
+        // present; when it is not, a one-byte probe supplies the length.
+        let totalBytes: Int64?
+        if let declaredLength {
+            totalBytes = declaredLength
+        } else {
+            totalBytes = await RangedMediaDownloadService.probeTotalBytes(request: request)
+        }
         var usedRanges = false
-        if let declaredLength, declaredLength > 256 * 1024 {
+        if let totalBytes, totalBytes > 256 * 1024 {
             do {
                 usedRanges = try await RangedMediaDownloadService.download(
-                    request: request, to: destination, totalBytes: declaredLength,
-                    onProgress: onProgress
+                    request: request, to: destination, totalBytes: totalBytes,
+                    concurrency: concurrency, onProgress: onProgress
                 )
             } catch is CancellationError {
                 throw CancellationError()
@@ -66,9 +74,11 @@ final class DownloadStreamTransfer {
             }
             throw DownloadFailure.unavailable
         }
-        let expected = usedRanges ? (declaredLength ?? -1) : (http?.expectedContentLength ?? -1)
+        let expected = usedRanges ? (totalBytes ?? -1) : (http?.expectedContentLength ?? -1)
         let written = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?.int64Value ?? 0
-        log.info("[\(sourceLabel, privacy: .public)] wrote \(written, privacy: .public) bytes in \(Date().timeIntervalSince(startedAt), privacy: .public)s mode=\(usedRanges ? "ranges" : "single", privacy: .public) to \(destination.lastPathComponent, privacy: .public)")
+        let seconds = Date().timeIntervalSince(startedAt)
+        let rate = seconds > 0 ? Double(written) / seconds / 1_048_576 : 0
+        log.info("[\(sourceLabel, privacy: .public)] wrote \(written, privacy: .public) bytes in \(String(format: "%.1f", seconds), privacy: .public)s (\(String(format: "%.2f", rate), privacy: .public) MB/s) mode=\(usedRanges ? "ranges" : "single", privacy: .public) to \(destination.lastPathComponent, privacy: .public)")
 
         guard written >= DownloadMediaFinalizer.minimumFileSize else {
             log.error("[\(sourceLabel, privacy: .public)] refusing undersized stream: wrote=\(written, privacy: .public) bytes")
