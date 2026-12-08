@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import Foundation
 
@@ -250,4 +249,3 @@ private final class AssetDownloadProbe: NSObject, AVAssetDownloadDelegate {
         }
     }
 }
-#endif
