@@ -993,6 +993,13 @@ struct FullScreenPlayer: View {
                             PlayerScrollDiagnostics.shared.record()
                         }
                     }
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+                    } action: { _, offset in
+                        // The sample above saturates at the collapse range, but folding a branch
+                        // still needs the live offset; this only writes a reference type.
+                        panelScroller.contentOffset = offset
+                    }
                     .onScrollPhaseChange { _, phase in
                         if phase == .idle, pendingCommentsCollapse != nil {
                             pendingCommentsScrollIdle = true
@@ -1015,6 +1022,7 @@ struct FullScreenPlayer: View {
                 )
                     .coordinateSpace(name: "playerPanelScroll")
                     .onPreferenceChange(PlayerPanelScrollOffsetKey.self) { offset in
+                        panelScroller.contentOffset = offset
                         updatePanelScroll(
                             collapseOffset: min(max(offset, 0), collapseRange),
                             isAtTop: offset <= 0.5
