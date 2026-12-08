@@ -1,19 +1,15 @@
 import Foundation
 
-/// Parallel ranged fetch for known-size progressive streams; probe false → single-request fallback.
 @available(iOS 17.0, *)
 nonisolated enum RangedMediaDownloadService {
     private static let probeLength: Int64 = 64 * 1024
-    // Each request to googlevideo costs about 1.5 s before the first byte, so a chunk has to be
-    // big enough to amortize that: 92 KB HLS segments spent more time waiting than transferring.
-    private static let chunkLength: Int64 = 4 * 1024 * 1024
-    private static let maximumConcurrentChunks = 8
+    private static let chunkLength: Int64 = 1024 * 1024
+    private static let maximumConcurrentChunks = 32
 
     private enum RangeError: Error {
         case invalidResponse
     }
 
-    /// Total length from a one-byte ranged probe; nil when the server ignores Range.
     static func probeTotalBytes(request: URLRequest) async -> Int64? {
         var ranged = request
         ranged.setValue("bytes=0-0", forHTTPHeaderField: "Range")
@@ -29,7 +25,7 @@ nonisolated enum RangedMediaDownloadService {
         return total
     }
 
-    /// Returns false without creating `destination` when the server does not support ranges.
+    /// False, without a destination, when the server ignores Range.
     static func download(
         request: URLRequest,
         to destination: URL,
@@ -40,7 +36,7 @@ nonisolated enum RangedMediaDownloadService {
         guard totalBytes > probeLength else { return false }
         try Task.checkCancellation()
 
-        let parallelChunks = max(1, min(16, concurrency))
+        let parallelChunks = max(1, min(32, concurrency))
         let session = AnonymousURLSession.make {
             $0.urlCache = nil
             $0.httpMaximumConnectionsPerHost = parallelChunks
@@ -60,8 +56,7 @@ nonisolated enum RangedMediaDownloadService {
         defer { try? handle.close() }
         do {
             try handle.truncate(atOffset: UInt64(totalBytes))
-            // Truncation leaves the file cursor at the new end. The probe is byte range zero;
-            // without this seek it gets appended, making the file exactly 64 KB too large.
+            // Truncation moves the cursor to the end; the probe belongs at byte zero.
             try handle.seek(toOffset: 0)
             try handle.write(contentsOf: firstChunk)
             var completedBytes = Int64(firstChunk.count)
@@ -113,8 +108,7 @@ nonisolated enum RangedMediaDownloadService {
         }
     }
 
-    /// Validate both the response range and byte count. A 200 response means Range was ignored;
-    /// accepting its data for any chunk would silently corrupt the assembled file.
+    /// A 200 response means Range was ignored, and its data would corrupt the file.
     private static func fetchRange(
         request: URLRequest,
         session: URLSession,
@@ -138,7 +132,6 @@ nonisolated enum RangedMediaDownloadService {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                // One dropped chunk would abandon the ranged attempt for a single slow request.
                 lastError = error
                 if attempt < 3 {
                     try await Task.sleep(for: .milliseconds(250 * attempt))

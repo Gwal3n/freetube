@@ -9,21 +9,16 @@ import SwiftData
 final class DownloadManager {
     static let shared = DownloadManager()
 
-    /// Concurrent transfers per download. An HLS segment costs about 1.5 s of server wait on top
-    /// of its transfer, so a handful of connections keeps the link busy without multiplying that
-    /// wait; more connections only split the same throughput.
-    private static let parallelTransfers = 8
+    private static let parallelTransfers = 32
 
     private(set) var activeTasks: [DownloadTaskSnapshot] = []
     private(set) var progressByVideoID: [String: Double] = [:]
-    /// Phase label such as "video", "audio", or "muxing".
+    /// "video", "audio", or "muxing".
     private(set) var phaseByVideoID: [String: String] = [:]
 
-    /// Retains retry and progress internals without making every byte callback observable.
     @ObservationIgnored private let taskRegistry = DownloadTaskRegistry()
 
-    /// Coalesces concurrent `ensureDownloaded` calls for the same video so we don't start two
-    /// downloads in parallel for the same id (which would race on the destination path).
+    /// Joins concurrent calls for one video so two tasks never race on the destination.
     private var inflight: [String: Task<URL, Error>] = [:]
     @ObservationIgnored private let mediaFinalizer = DownloadMediaFinalizer()
     @ObservationIgnored private let metadataWriter = DownloadMetadataWriter()
@@ -39,9 +34,7 @@ final class DownloadManager {
 
     // MARK: - Public surface
 
-    /// Returns the local file URL for a downloaded video, or nil if it isn't on disk.
-    /// Pure filesystem check — no I/O beyond `fileExists`. Called from SwiftUI bodies, so
-    /// no logging here.
+    /// Filesystem check only, no logging: SwiftUI bodies call this.
     func localFile(for videoID: String) -> URL? {
         let url = Self.fileURL(for: videoID)
         guard FileManager.default.fileExists(atPath: url.path),
@@ -53,13 +46,11 @@ final class DownloadManager {
         return url
     }
 
-    /// Either returns the existing local file URL, or downloads the video and returns
-    /// the freshly-written path. Coalesces parallel callers for the same `videoID`.
+    /// The existing file, or a fresh download; concurrent calls for one video share the task.
     func ensureDownloaded(video: Video, quality: VideoQuality) async throws -> URL {
         try Task.checkCancellation()
         log.info("ensureDownloaded(\(video.id, privacy: .public)) — title=\"\(video.title, privacy: .public)\" quality=\(quality.rawValue, privacy: .public)")
-        // A direct stream may already be writing the destination. Join that transfer before
-        // checking the file size, otherwise a partial MP4 can look like a completed cache hit.
+        // Join a running transfer before the size check, or a partial file reads as a cache hit.
         if let inflightTask = inflight[video.id] {
             if inflightTask.isCancelled {
                 _ = try? await inflightTask.value
@@ -70,8 +61,7 @@ final class DownloadManager {
         }
         if let existing = localFile(for: video.id) {
             if BackgroundDownloadCoordinator.shared.hasPendingRequest(for: video.id) {
-                // A process can die after writing enough bytes to pass localFile's size check
-                // but before validation. Only an interrupted request needs this extra probe.
+                // A killed process can leave a file large enough to pass the size check.
                 do {
                     try await mediaFinalizer.validateFile(at: existing, quality: quality, videoID: video.id)
                     try Task.checkCancellation()
@@ -163,8 +153,7 @@ final class DownloadManager {
         }
     }
 
-    /// Cancel by video even before the first transfer snapshot appears (for example while the
-    /// network gate is running). A user cancellation must also clear the persisted request.
+    /// Cancels a video that has no snapshot yet, and clears its persisted request.
     func cancel(videoID: String) {
         BackgroundDownloadCoordinator.shared.complete(videoID: videoID)
         let runningIDs = taskRegistry.activeTaskIDs(for: videoID)
@@ -175,8 +164,7 @@ final class DownloadManager {
         inflight[videoID]?.cancel()
     }
 
-    /// Stop active work when iOS expires its background runtime. The persisted request remains
-    /// available for a fresh attempt with newly resolved stream URLs.
+    /// Stops when iOS expires the background runtime; the persisted request stays for a retry.
     func interruptForBackgroundExpiration(videoID: String) {
         log.notice("download[\(videoID, privacy: .public)] interrupted: background runtime expired")
         inflight[videoID]?.cancel()
@@ -186,8 +174,7 @@ final class DownloadManager {
         publishSnapshots()
     }
 
-    /// Starts a fresh attempt for a failed transfer using its original video and quality.
-    /// This is a retry from the beginning, not a claim that HLS can resume partial bytes.
+    /// Restarts a failed transfer from the beginning.
     func retry(taskID: String) async throws {
         guard let retry = taskRegistry.retryableRequest(for: taskID) else {
             throw NSError(
@@ -199,8 +186,7 @@ final class DownloadManager {
         let snapshot = retry.snapshot
         let request = retry.request
 
-        // A failure snapshot can be published just before the previous task's defer clears
-        // `inflight`. Await it so ensureDownloaded does not join that failed attempt.
+        // A failure snapshot can arrive before the previous task clears `inflight`.
         if let previous = inflight[snapshot.videoID] {
             _ = try? await previous.value
         }
@@ -212,8 +198,7 @@ final class DownloadManager {
                 quality: request.quality
             )
         } catch {
-            // A network gate can fail before the new attempt creates a snapshot. Restore
-            // the retryable row in that case; actual transfer failures publish their own row.
+            // The gate can fail before a snapshot exists; put the retryable row back.
             if !taskRegistry.hasSnapshot(for: snapshot.videoID) {
                 taskRegistry.restoreRetry(snapshot: snapshot, request: request)
                 publishSnapshots()
@@ -243,15 +228,9 @@ final class DownloadManager {
         let stem = destination.deletingPathExtension().lastPathComponent
         log.debug("download[\(video.id, privacy: .public)] destination=\(destination.path, privacy: .public)")
 
-        // Pre-download filesystem work — creating the dir and scanning for stale siblings — runs
-        // on a `.utility` background task instead of blocking the main actor. With several
-        // parallel downloads this saves measurable scroll-hitch time on every Download All tap.
+        // Directory setup and stale-sibling cleanup stay off the main actor.
         await Task.detached(priority: .utility) {
-            do {
-                try FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
-            } catch {
-                // Best-effort — directory probably already exists from a prior download.
-            }
+            try? FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
             if let siblings = try? FileManager.default.contentsOfDirectory(at: downloadsDir, includingPropertiesForKeys: nil) {
                 for url in siblings where url.lastPathComponent.hasPrefix("\(stem).") {
                     try? FileManager.default.removeItem(at: url)
@@ -308,8 +287,7 @@ final class DownloadManager {
         }
     }
 
-    /// Tries the playback resolver's source first, including one signed-URL refresh on authorization failure.
-    /// A non-cancellation failure returns false so the YouTubeKit direct-format path can take over.
+    /// False on a non-cancellation failure, so the direct-format fallback can run.
     private func tryNativeDownload(
         video: Video,
         quality: VideoQuality,
@@ -410,14 +388,11 @@ final class DownloadManager {
         let progress = total > 0 ? max(0, min(1, Double(downloaded) / Double(total))) : 0
 
         if status == "downloading" {
-            // Throttle: skip if this video's last publish was within the min-interval window. The
-            // next callback that arrives outside the window will pick up the latest progress
-            // value, so the UI stays accurate, just less twitchy.
+            // The next callback outside the window carries the latest progress.
             guard taskRegistry.shouldPublishProgress(for: videoID) else { return }
 
             log.debug("download[\(videoID, privacy: .public)] \(phase, privacy: .public) progress: \(String(format: "%.1f", progress * 100), privacy: .public)% (\(downloaded, privacy: .public)/\(total, privacy: .public) B) speed=\(speed, privacy: .public) B/s eta=\(eta, privacy: .public)s")
-            // Avoid an Observable write when the phase didn't actually change. SwiftUI's
-            // `@Observable` macro fires on every assignment, even to the same value.
+            // `@Observable` fires on every assignment, even an unchanged value.
             if phaseByVideoID[videoID] != phase {
                 phaseByVideoID[videoID] = phase
             }
@@ -430,12 +405,8 @@ final class DownloadManager {
             ))
         } else if status == "finished" {
             log.info("download[\(videoID, privacy: .public)] \(phase, privacy: .public) finished — moving to next phase")
-            // Keep overall progress visible while the next track or finalization starts.
-            // Reset throttle so the next phase (audio after video, or mux) gets its first event
-            // through immediately rather than waiting out the window from the previous phase.
+            // The next phase gets its first event immediately; the label stays until then.
             taskRegistry.resetProgressThrottle(for: videoID)
-            // Note: don't clear phase here — keep showing the last label until the next downloading
-            // event sets it.
         } else if status == "error" {
             log.error("download[\(videoID, privacy: .public)] progress hook reports error")
             taskRegistry.resetProgressThrottle(for: videoID)
@@ -446,7 +417,7 @@ final class DownloadManager {
 
     // MARK: - YouTubeKit / TVHTML5 fallback
 
-    /// Direct-format fallback; uses a User-Agent matching the client that minted the URLs.
+    /// Direct URLs from the client that minted them.
     private func runYouTubeKitFallback(video: Video, quality: VideoQuality, destination: URL, snapshotID: String) async throws {
         log.info("youtube-kit-download[\(video.id, privacy: .public)] fetching stream info")
         publish(snapshot: DownloadTaskSnapshot(
@@ -536,7 +507,6 @@ final class DownloadManager {
         try await mediaFinalizer.mux(video: videoFile, audio: audioFile, destination: destination)
     }
 
-    /// Puts an audio-only track in an MP4 container, with ffmpeg as the fallback.
     private func remuxAudio(_ source: URL, to destination: URL) async throws {
         if await MediaMuxer.audioOnly(source, into: destination) { return }
         log.notice("audio mux falling back to ffmpeg for \(destination.lastPathComponent, privacy: .public)")
@@ -548,7 +518,6 @@ final class DownloadManager {
         guard exit == 0 else { throw DownloadFailure.remuxFailed }
     }
 
-    /// Bridges byte progress from the shared direct transfer into this download's UI snapshot.
     private func downloadStream(
         from url: URL,
         to destination: URL,
@@ -586,7 +555,7 @@ final class DownloadManager {
         )
     }
 
-    /// Tries the primary URL, then a couple of alternate itags on CDN 403.
+    /// Retries on CDN 403 with the next alternate itag.
     private func downloadFallbackMedia(
         from url: URL,
         to destination: URL,
@@ -597,7 +566,6 @@ final class DownloadManager {
         alternateURLs: [URL]
     ) async throws {
         var candidates = [url] + alternateURLs
-        // Cap retries so a blocked video does not walk every itag.
         if candidates.count > 3 { candidates = Array(candidates.prefix(3)) }
         var lastError: Error = DownloadFailure.unavailable
         for (index, candidate) in candidates.enumerated() {
@@ -620,9 +588,6 @@ final class DownloadManager {
         throw lastError
     }
 
-    /// Materializes the native source used by playback. HLS, direct MP4, and separate MP4/M4A
-    /// streams have distinct transfer paths; treating a video-only URL as a complete file would
-    /// fail final validation and needlessly invoke the direct-format fallback.
     private func downloadResolvedSource(
         _ source: NativeStreamResult,
         to destination: URL,

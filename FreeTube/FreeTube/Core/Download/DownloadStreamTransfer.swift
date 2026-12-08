@@ -1,21 +1,17 @@
 import Foundation
 import OSLog
 
-/// Materializes a direct signed media URL. Keeps HTTP behavior and byte-count checks shared by
 @available(iOS 17.0, *)
 @MainActor
 final class DownloadStreamTransfer {
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
 
-    /// - Parameter client: When set, sends that client's User-Agent and a YouTube Referer so
-    ///   googlevideo accepts URLs minted by the matching InnerTube client. Omit for native HLS
-    ///   segment fetches that already work without an override.
     func download(
         from url: URL,
         to destination: URL,
         client: DownloadClientIdentity?,
         sourceLabel: String,
-        concurrency: Int = 8,
+        concurrency: Int = 32,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws {
         try? FileManager.default.removeItem(at: destination)
@@ -26,15 +22,10 @@ final class DownloadStreamTransfer {
             request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
         }
 
-        // Googlevideo may omit Content-Length while retaining clen. Use it for progress only;
-        // never persist or log the signed URL itself.
         let declaredLength = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "clen" })?.value.flatMap(Int64.init)
         let startedAt = Date()
 
-        // Parallel ranges for every direct stream: googlevideo serves one connection far below
-        // what the link carries, which is what made video transfers crawl. `clen` is usually
-        // present; when it is not, a one-byte probe supplies the length.
         let totalBytes: Int64?
         if let declaredLength {
             totalBytes = declaredLength
