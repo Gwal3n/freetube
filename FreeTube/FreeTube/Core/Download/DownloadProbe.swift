@@ -154,9 +154,10 @@ private final class AssetDownloadProbe: NSObject, AVAssetDownloadDelegate {
     func download(_ manifest: URL) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
-            // A foreground session is enough for a probe and needs no background-session delegate.
-            let configuration = URLSessionConfiguration.default
-            configuration.waitsForConnectivity = true
+            // AVAssetDownloadURLSession only accepts a background configuration.
+            let configuration = URLSessionConfiguration.background(withIdentifier: "com.leshko.freetube.download-probe")
+            configuration.isDiscretionary = false
+            configuration.sessionSendsLaunchEvents = false
             let session = AVAssetDownloadURLSession(
                 configuration: configuration,
                 assetDownloadDelegate: self,
