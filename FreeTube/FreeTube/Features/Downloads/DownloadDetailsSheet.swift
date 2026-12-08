@@ -44,7 +44,7 @@ struct DownloadDetailsSheet: View {
 
     private var isCompleted: Bool {
         if case .completed = activeSnapshot?.state { return true }
-        return didStartDownload && downloads.localFile(for: video.id) != nil
+        return downloads.localFile(for: video.id) != nil
     }
 
     var body: some View {
@@ -99,12 +99,17 @@ struct DownloadDetailsSheet: View {
                     }
                 } header: {
                     Text("Options")
+                } footer: {
+                    sizeEstimate
                 }
 
                 Section {
                     downloadAction
                 }
             }
+            // Pin the grouped style: list style is an inherited environment value, so the sheet
+            // took the plain style of the feed or search list that presented it.
+            .listStyle(.insetGrouped)
             .navigationTitle("Download")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -132,20 +137,23 @@ struct DownloadDetailsSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    /// The picked option's size sits under the picker: a Picker builds its rows once, before
+    /// the estimates arrive, so a size in the rows never appeared.
+    @ViewBuilder
+    private var sizeEstimate: some View {
+        if let bytes = model.estimatedBytes[effectiveQuality] {
+            Text("Estimated size: \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))")
+        } else if model.isLoading {
+            Text("Estimating size…")
+        }
+    }
+
     private func qualityLabel(_ quality: VideoQuality) -> some View {
         let title = quality == .auto
             ? String(localized: "Automatic (up to 1080p)")
             : String(localized: "Up to \(quality.displayName)")
         // One view per option — bare sibling Texts in a Picker become separate rows.
-        return HStack {
-            Text(title)
-            Spacer(minLength: 8)
-            if let bytes = model.estimatedBytes[quality] {
-                Text(verbatim: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-        }
+        return Text(title)
     }
 
     @ViewBuilder

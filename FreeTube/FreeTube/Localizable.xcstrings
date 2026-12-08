@@ -4186,6 +4186,20 @@
       "es" : { "stringUnit" : { "state" : "translated", "value" : "«%@» se eliminará permanentemente de tu dispositivo." } },
       "fr" : { "stringUnit" : { "state" : "translated", "value" : "« %@ » sera définitivement supprimé de votre appareil." } },
       "ru" : { "stringUnit" : { "state" : "translated", "value" : "«%@» будет окончательно удалён с устройства." } }
+    } },
+    "Estimated size: %@" : { "localizations" : {
+      "de" : { "stringUnit" : { "state" : "translated", "value" : "Geschätzte Größe: %@" } },
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Estimated size: %@" } },
+      "es" : { "stringUnit" : { "state" : "translated", "value" : "Tamaño estimado: %@" } },
+      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Taille estimée : %@" } },
+      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Примерный размер: %@" } }
+    } },
+    "Estimating size…" : { "localizations" : {
+      "de" : { "stringUnit" : { "state" : "translated", "value" : "Größe wird geschätzt…" } },
+      "en" : { "stringUnit" : { "state" : "translated", "value" : "Estimating size…" } },
+      "es" : { "stringUnit" : { "state" : "translated", "value" : "Calculando el tamaño…" } },
+      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Estimation de la taille…" } },
+      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Оценка размера…" } }
     } }
   },
   "version" : "1.0"
