@@ -54,46 +54,17 @@ final class DownloadMediaFinalizer {
         }
     }
 
-    /// Combines DASH video and audio. AVFoundation copies both tracks without re-encoding; ffmpeg
-    /// runs only when it cannot read the source, since it misreads fragmented MP4 timestamps.
+    /// Combines DASH video and audio. AVFoundation copies both tracks without re-encoding.
     func mux(video: URL, audio: URL, destination: URL) async throws {
-        if await MediaMuxer.combine(video: video, audio: audio, into: destination) {
-            log.info("mux via AVFoundation: \(destination.lastPathComponent, privacy: .public)")
-        } else {
-            log.notice("mux falling back to ffmpeg for \(destination.lastPathComponent, privacy: .public)")
-            try await muxWithFFmpeg(video: video, audio: audio, destination: destination)
+        guard await MediaMuxer.combine(video: video, audio: audio, into: destination) else {
+            log.error("mux failed for \(destination.lastPathComponent, privacy: .public)")
+            throw DownloadFailure.remuxFailed
         }
+        log.info("mux via AVFoundation: \(destination.lastPathComponent, privacy: .public)")
 
         let asset = AVURLAsset(url: destination)
         if let duration = try? await asset.load(.duration) {
             log.info("muxed file duration=\(duration.seconds, privacy: .public)s path=\(destination.lastPathComponent, privacy: .public)")
-        }
-    }
-
-    private func muxWithFFmpeg(video: URL, audio: URL, destination: URL) async throws {
-        log.info("mux via ffmpeg: video=\(video.lastPathComponent, privacy: .public) audio=\(audio.lastPathComponent, privacy: .public)")
-        try? FileManager.default.removeItem(at: destination)
-
-        let args: [String] = [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-            "-i", video.path, "-i", audio.path,
-            "-c", "copy", "-map", "0:v:0", "-map", "1:a:0",
-            "-movflags", "+faststart", destination.path
-        ]
-        log.info("ffmpeg argv: \(args.joined(separator: " "), privacy: .public)")
-
-        let startedAt = Date()
-        let exitCode = await FFmpegRunner.shared.run(args)
-        let elapsed = Date().timeIntervalSince(startedAt)
-        log.info("ffmpeg returned exit=\(exitCode, privacy: .public) in \(String(format: "%.1f", elapsed), privacy: .public)s")
-
-        guard exitCode == 0 else {
-            log.error("ffmpeg failed exit=\(exitCode, privacy: .public)")
-            throw DownloadFailure.remuxFailed
-        }
-        guard FileManager.default.fileExists(atPath: destination.path) else {
-            log.error("ffmpeg returned 0 but output missing at \(destination.path, privacy: .public)")
-            throw DownloadFailure.remuxFailed
         }
     }
 }

@@ -114,7 +114,7 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             if !progressiveOnly, quality == .audioOnly,
                let hls = try await hlsManifestURL(from: youtube, videoID: videoID, isLive: video.isLive) {
                 do {
-                    if let audio = try await NativeHLSDownloadService().preferredAudioPlaylistURL(from: hls) {
+                    if let audio = try await HLSManifestReader().preferredAudioPlaylistURL(from: hls) {
                         let storyboard = await storyboard(from: youtube, videoID: videoID)
                         let captionTracks = await sourceCaptionTracks(from: youtube, videoID: videoID)
                         let originalTitle = (try? await youtube.metadata)?.title

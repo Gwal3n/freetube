@@ -14,8 +14,6 @@ enum DownloadFailure: Error, Sendable, Equatable {
     /// Maps known download-path errors; unknown errors become `.unavailable`.
     static func wrapping(_ error: Error) -> DownloadFailure {
         if let failure = error as? DownloadFailure { return failure }
-        if NativeHLSDownloadService.isMuxFailure(error) { return .remuxFailed }
-        if NativeHLSDownloadService.isAuthorizationFailure(error) { return .forbidden }
         if let service = error as? YouTubeServiceError {
             switch service {
             case .streamExtractionFailed, .videoUnavailable: return .unavailable

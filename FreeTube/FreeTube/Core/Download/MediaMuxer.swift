@@ -1,12 +1,10 @@
 import AVFoundation
 import Foundation
 
-/// Combines downloaded tracks without re-encoding. AVFoundation can stream-copy, so this runs
-/// before FFmpeg; the bundled ffmpeg build stays the fallback for the streams it cannot read.
+/// Combines downloaded tracks without re-encoding.
 ///
-/// The risk with AVFoundation here is fragmented MP4 timestamps: an export can finish while
-/// reporting a wrong length. Every result is checked against its sources, and a mismatch reports
-/// failure so the caller uses ffmpeg.
+/// Every result is checked against its sources: an export can finish while reporting a wrong
+/// length (fragmented MP4 timestamps), and a mismatch reports failure.
 @available(iOS 17.0, *)
 nonisolated enum MediaMuxer {
     /// Video plus audio into one MP4. False when the composition, the export or the result is unusable.

@@ -332,7 +332,7 @@ final class DownloadManager {
         } catch {
             try? FileManager.default.removeItem(at: destination)
             if Task.isCancelled { throw CancellationError() }
-            if NativeHLSDownloadService.isAuthorizationFailure(error) {
+            if DownloadFailure.wrapping(error) == .forbidden {
                 log.notice("native-download[\(video.id, privacy: .public)] authorization failed; invalidating the signed URL and resolving once more")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-\(quality.rawValue)")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-paired-\(quality.rawValue)")
@@ -508,14 +508,9 @@ final class DownloadManager {
     }
 
     private func remuxAudio(_ source: URL, to destination: URL) async throws {
-        if await MediaMuxer.audioOnly(source, into: destination) { return }
-        log.notice("audio mux falling back to ffmpeg for \(destination.lastPathComponent, privacy: .public)")
-        let exit = await FFmpegRunner.shared.run([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-            "-i", source.path, "-map", "0:a:0", "-vn", "-c:a", "copy",
-            "-movflags", "+faststart", destination.path
-        ])
-        guard exit == 0 else { throw DownloadFailure.remuxFailed }
+        guard await MediaMuxer.audioOnly(source, into: destination) else {
+            throw DownloadFailure.remuxFailed
+        }
     }
 
     private func downloadStream(
@@ -661,29 +656,7 @@ final class DownloadManager {
             return
         }
 
-        log.info("native-download[\(video.id, privacy: .public)] native HLS transfer concurrency=\(Self.parallelTransfers, privacy: .public)")
-        try await NativeHLSDownloadService().download(
-            manifestURL: source.url,
-            destination: destination,
-            maximumHeight: quality.heightCap ?? 1080,
-            audioOnly: audioOnly,
-            concurrency: Self.parallelTransfers
-        ) { [weak self] progress in
-            guard let self else { return }
-            Task { @MainActor in
-                self.handleProgress(
-                    status: "downloading",
-                    downloaded: Int(progress * 10_000),
-                    total: 10_000,
-                    speed: 0,
-                    eta: 0,
-                    phase: audioOnly ? "audio" : "stream",
-                    snapshotID: snapshotID,
-                    videoID: video.id,
-                    videoTitle: video.title
-                )
-            }
-        }
+        throw DownloadFailure.noFormats
     }
 
     // MARK: - File locations + format selection

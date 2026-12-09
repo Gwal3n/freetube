@@ -14,6 +14,16 @@
 		AC5930012FC00001009EE538 /* FreeTubeStreamKit in Frameworks */ = {isa = PBXBuildFile; productRef = AC5930032FC00001009EE538 /* FreeTubeStreamKit */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		AC5940072FC10001009EE538 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AC591D1B2FB9BEE5009EE538 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AC591D222FB9BEE5009EE538;
+			remoteInfo = FreeTube;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXCopyFilesBuildPhase section */
 		AC591E192FB9F2D7009EE538 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -33,7 +43,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		AC591E0B2FB9E72D009EE538 /* Exceptions for "FreeTube" folder in "FreeTube" target */ = {
+		AC591E0B2FB9E72D009EE538 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -46,7 +56,7 @@
 		AC591D252FB9BEE5009EE538 /* FreeTube */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				AC591E0B2FB9E72D009EE538 /* Exceptions for "FreeTube" folder in "FreeTube" target */,
+				AC591E0B2FB9E72D009EE538 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
 			);
 			path = FreeTube;
 			sourceTree = "<group>";
@@ -102,6 +112,32 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AC591D222FB9BEE5009EE538 /* FreeTube */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC591D2E2FB9BEE7009EE538 /* Build configuration list for PBXNativeTarget "FreeTube" */;
+			buildPhases = (
+				AC591D1F2FB9BEE5009EE538 /* Sources */,
+				AC591D202FB9BEE5009EE538 /* Frameworks */,
+				AC591D212FB9BEE5009EE538 /* Resources */,
+				AC591E192FB9F2D7009EE538 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AC591D252FB9BEE5009EE538 /* FreeTube */,
+			);
+			name = FreeTube;
+			packageProductDependencies = (
+				AC591D772FB9E26E009EE538 /* YouTubeKit */,
+				AC591DA72FB9E35C009EE538 /* Kingfisher */,
+				AC5930032FC00001009EE538 /* FreeTubeStreamKit */,
+			);
+			productName = FreeTube;
+			productReference = AC591D232FB9BEE5009EE538 /* FreeTube.app */;
+			productType = "com.apple.product-type.application";
+		};
 		AC5940032FC10001009EE538 /* FreeTubeTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = AC59400B2FC10001009EE538 /* Build configuration list for PBXNativeTarget "FreeTubeTests" */;
@@ -124,34 +160,6 @@
 			productName = FreeTubeTests;
 			productReference = AC5940012FC10001009EE538 /* FreeTubeTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
-		};
-		AC591D222FB9BEE5009EE538 /* FreeTube */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = AC591D2E2FB9BEE7009EE538 /* Build configuration list for PBXNativeTarget "FreeTube" */;
-			buildPhases = (
-				AC591D1F2FB9BEE5009EE538 /* Sources */,
-				AC591D202FB9BEE5009EE538 /* Frameworks */,
-				AC591D212FB9BEE5009EE538 /* Resources */,
-				AC591E192FB9F2D7009EE538 /* Embed Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				AC591D252FB9BEE5009EE538 /* FreeTube */,
-			);
-			name = FreeTube;
-			packageProductDependencies = (
-				AC591D772FB9E26E009EE538 /* YouTubeKit */,
-				AC591DA72FB9E35C009EE538 /* Kingfisher */,
-				AC591F012FB9F300009EE538 /* FFmpeg-iOS-Support */,
-				AC591F032FB9F300009EE538 /* FFmpeg-iOS-Lame */,
-				AC5930032FC00001009EE538 /* FreeTubeStreamKit */,
-			);
-			productName = FreeTube;
-			productReference = AC591D232FB9BEE5009EE538 /* FreeTube.app */;
-			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
@@ -186,9 +194,7 @@
 			packageReferences = (
 				AC591D762FB9E26E009EE538 /* XCRemoteSwiftPackageReference "YouTubeKit" */,
 				AC591DA62FB9E35C009EE538 /* XCRemoteSwiftPackageReference "Kingfisher" */,
-				AC591F002FB9F300009EE538 /* XCRemoteSwiftPackageReference "FFmpeg-iOS-Support" */,
-				AC591F042FB9F300009EE538 /* XCRemoteSwiftPackageReference "FFmpeg-iOS-Lame" */,
-				AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "FreeTubeStreamKit" */,
+				AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "../Vendor/FreeTubeStreamKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AC591D242FB9BEE5009EE538 /* Products */;
@@ -234,16 +240,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXContainerItemProxy section */
-		AC5940072FC10001009EE538 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = AC591D1B2FB9BEE5009EE538 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = AC591D222FB9BEE5009EE538;
-			remoteInfo = FreeTube;
-		};
-/* End PBXContainerItemProxy section */
 
 /* Begin PBXTargetDependency section */
 		AC5940082FC10001009EE538 /* PBXTargetDependency */ = {
@@ -384,9 +380,9 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 22;
-				FREETUBE_COMMIT = local;
 				DEVELOPMENT_TEAM = 2Z797QJNH7;
 				ENABLE_PREVIEWS = YES;
+				FREETUBE_COMMIT = local;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FreeTube/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = FreeTube;
@@ -428,10 +424,10 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 22;
-				FREETUBE_COMMIT = local;
 				DEVELOPMENT_TEAM = 2Z797QJNH7;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_TESTABILITY = YES;
+				FREETUBE_COMMIT = local;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FreeTube/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = FreeTube;
@@ -545,7 +541,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "FreeTubeStreamKit" */ = {
+		AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "../Vendor/FreeTubeStreamKit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../Vendor/FreeTubeStreamKit;
 		};
@@ -568,22 +564,6 @@
 				minimumVersion = 8.9.0;
 			};
 		};
-		AC591F002FB9F300009EE538 /* XCRemoteSwiftPackageReference "FFmpeg-iOS-Support" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/kewlbear/FFmpeg-iOS-Support";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.0.2;
-			};
-		};
-		AC591F042FB9F300009EE538 /* XCRemoteSwiftPackageReference "FFmpeg-iOS-Lame" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/kewlbear/FFmpeg-iOS-Lame";
-			requirement = {
-				kind = exactVersion;
-				version = "0.0.6-b20230730-000000";
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -599,7 +579,6 @@
 		};
 		AC591F012FB9F300009EE538 /* FFmpeg-iOS-Support */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = AC591F002FB9F300009EE538 /* XCRemoteSwiftPackageReference "FFmpeg-iOS-Support" */;
 			productName = "FFmpeg-iOS-Support";
 		};
 		AC591F032FB9F300009EE538 /* FFmpeg-iOS-Lame */ = {
@@ -609,7 +588,6 @@
 		};
 		AC5930032FC00001009EE538 /* FreeTubeStreamKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "FreeTubeStreamKit" */;
 			productName = FreeTubeStreamKit;
 		};
 /* End XCSwiftPackageProductDependency section */
