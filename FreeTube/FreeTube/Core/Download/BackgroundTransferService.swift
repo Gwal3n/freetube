@@ -5,7 +5,7 @@ import OSLog
 /// so a download keeps running while the app is suspended, and the app is relaunched to hand over the
 /// finished files. Nothing here depends on UIKit background task time.
 @available(iOS 17.0, *)
-nonisolated final class BackgroundTransferService: NSObject, @unchecked Sendable {
+nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static let shared = BackgroundTransferService()
     static let sessionIdentifier = "com.leshko.freetube.media-transfers"
 
