@@ -633,6 +633,47 @@ final class DownloadManager {
             return
         }
 
+        if source.mediaKind == .hls {
+            // HLS is the only source left when the CDN refuses every direct URL. Its segments are
+            // fetched here because AVFoundation cannot export an HLS asset to a file itself.
+            phaseByVideoID[video.id] = "stream"
+            let reportProgress: @Sendable (Double) -> Void = { [weak self] fraction in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.taskRegistry.isCancelled(snapshotID) else { return }
+                    guard self.taskRegistry.shouldPublishProgress(for: video.id) else { return }
+                    self.publish(snapshot: DownloadTaskSnapshot(
+                        id: snapshotID, videoID: video.id, title: video.title,
+                        state: .downloading(progress: max(0, min(1, fraction))),
+                        createdAt: .now
+                    ))
+                }
+            }
+            let files = try await HLSDownloadService.download(
+                manifest: source.url,
+                into: destination.deletingLastPathComponent(),
+                stem: destination.deletingPathExtension().lastPathComponent,
+                maxHeight: DownloadFormatPolicy.targetHeight(for: quality),
+                audioOnly: audioOnly,
+                onProgress: reportProgress
+            )
+            defer {
+                try? FileManager.default.removeItem(at: files.media)
+                if let audio = files.audio { try? FileManager.default.removeItem(at: audio) }
+            }
+            phaseByVideoID[video.id] = "muxing"
+            if let audio = files.audio {
+                try await mediaFinalizer.mux(video: files.media, audio: audio, destination: destination)
+            } else if audioOnly {
+                try await remuxAudio(files.media, to: destination)
+            } else {
+                // A manifest without an audio rendition carries both tracks in the variant itself.
+                guard await MediaMuxer.remux(files.media, into: destination) else {
+                    throw DownloadFailure.remuxFailed
+                }
+            }
+            return
+        }
+
         if source.mediaKind == .direct {
             phaseByVideoID[video.id] = "stream"
             try await downloadStream(

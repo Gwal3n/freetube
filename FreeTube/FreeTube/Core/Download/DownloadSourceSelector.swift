@@ -43,9 +43,8 @@ final class DownloadSourceSelector {
         }
     }
 
-    /// Downloads take direct streams, not HLS. An HLS download is hundreds of small segment
-    /// requests (240 for a 11-minute video), and their per-request latency, not bandwidth, sets
-    /// the speed; the same bytes over a ranged transfer arrive several times faster.
+    /// Prefer direct URLs: a ranged transfer is faster than HLS segments. HLS is the fallback, and
+    /// `MediaMuxer.streamHLS` saves it through AVFoundation when the CDN refuses the direct URLs.
     func nativeSource(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
         let service = NativeStreamService()
         if !video.isLive, directSourceWorks != false {
