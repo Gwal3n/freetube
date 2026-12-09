@@ -16,7 +16,6 @@ final class BackgroundDownloadCoordinator {
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "BGDownloads")
     private var pending: [BackgroundDownloadRequest]
     private var resumeTask: Task<Void, Never>?
-    private var activeVideoID: String?
     private var isRegistered = false
     private var hasScheduledRequest = false
 
@@ -79,11 +78,9 @@ final class BackgroundDownloadCoordinator {
         resumeTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
-                self.activeVideoID = nil
                 self.resumeTask = nil
             }
             while !Task.isCancelled, let request = self.pending.first {
-                self.activeVideoID = request.video.id
                 do {
                     _ = try await DownloadManager.shared.ensureDownloaded(
                         video: request.video,
@@ -122,11 +119,6 @@ final class BackgroundDownloadCoordinator {
         }
     }
 
-    func pauseForExpiration(videoID: String) {
-        resumeTask?.cancel()
-        DownloadManager.shared.interruptForBackgroundExpiration(videoID: videoID)
-    }
-
     private func scheduleNextBackgroundTask() {
         guard isRegistered, !pending.isEmpty, !hasScheduledRequest else { return }
         let request = BGProcessingTaskRequest(identifier: Self.bgTaskIdentifier)
@@ -145,16 +137,9 @@ final class BackgroundDownloadCoordinator {
         log.info("Background download processing started with \(self.pending.count, privacy: .public) pending requests")
         resumePending()
         let currentRun = resumeTask
+        // Expiration only ends this processing task: the transfer continues in the background session.
         task.expirationHandler = { [weak self] in
-            currentRun?.cancel()
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if let videoID = self.activeVideoID {
-                    self.pauseForExpiration(videoID: videoID)
-                } else {
-                    self.resumeTask?.cancel()
-                }
-            }
+            self?.log.notice("Background processing expired; transfers continue in the background session")
         }
         Task { @MainActor [weak self] in
             await currentRun?.value

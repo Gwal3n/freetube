@@ -76,16 +76,6 @@ final class DownloadTaskRegistry {
         return snapshot
     }
 
-    func interrupt(videoID: String) {
-        let ids = tasks.values.filter { $0.videoID == videoID }.map(\.id)
-        for id in ids {
-            cancelledSnapshotIDs.append(id)
-            overallProgress[id] = nil
-            remove(id)
-        }
-        trimCancellationMarkers()
-    }
-
     /// Throttle only in-flight byte updates. A new phase or terminal event resets the window.
     func shouldPublishProgress(for videoID: String) -> Bool {
         let now = ContinuousClock.now

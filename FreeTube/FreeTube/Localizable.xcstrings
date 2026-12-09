@@ -869,27 +869,6 @@
       "fr" : { "stringUnit" : { "state" : "translated", "value" : "Commandes" } },
       "ru" : { "stringUnit" : { "state" : "translated", "value" : "Элементы управления" } }
     } },
-    "Convert" : { "localizations" : {
-      "de" : { "stringUnit" : { "state" : "translated", "value" : "Konvertieren" } },
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Convert" } },
-      "es" : { "stringUnit" : { "state" : "translated", "value" : "Convertir" } },
-      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Convertir" } },
-      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Конвертировать" } }
-    } },
-    "Convert audio to MP3" : { "localizations" : {
-      "de" : { "stringUnit" : { "state" : "translated", "value" : "Audio in MP3 konvertieren" } },
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Convert audio to MP3" } },
-      "es" : { "stringUnit" : { "state" : "translated", "value" : "Convertir audio a MP3" } },
-      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Convertir l’audio en MP3" } },
-      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Конвертировать аудио в MP3" } }
-    } },
-    "Convert video to H.264" : { "localizations" : {
-      "de" : { "stringUnit" : { "state" : "translated", "value" : "Video in H.264 konvertieren" } },
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "Convert video to H.264" } },
-      "es" : { "stringUnit" : { "state" : "translated", "value" : "Convertir vídeo a H.264" } },
-      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Convertir la vidéo en H.264" } },
-      "ru" : { "stringUnit" : { "state" : "translated", "value" : "Конвертировать видео в H.264" } }
-    } },
     "Copy link at this time" : { "localizations" : {
       "de" : { "stringUnit" : { "state" : "translated", "value" : "Link zu dieser Stelle kopieren" } },
       "en" : { "stringUnit" : { "state" : "translated", "value" : "Copy link at this time" } },
@@ -1554,13 +1533,6 @@
       "es" : { "stringUnit" : { "state" : "translated", "value" : "Gestos" } },
       "fr" : { "stringUnit" : { "state" : "translated", "value" : "Gestes" } },
       "ru" : { "stringUnit" : { "state" : "translated", "value" : "Жесты" } }
-    } },
-    "H.264 is universally playable on Apple platforms. MP3 is for audio you'll share with apps that don't accept AAC / Opus. Conversion happens on-device via FFmpeg and may take a few seconds." : { "localizations" : {
-      "de" : { "stringUnit" : { "state" : "translated", "value" : "H.264 ist auf Apple-Plattformen universell abspielbar. MP3 ist für Audio, das du mit Apps teilst, die AAC / Opus nicht akzeptieren. Die Konvertierung erfolgt lokal über FFmpeg und kann einige Sekunden dauern." } },
-      "en" : { "stringUnit" : { "state" : "translated", "value" : "H.264 is universally playable on Apple platforms. MP3 is for audio you'll share with apps that don't accept AAC / Opus. Conversion happens on-device via FFmpeg and may take a few seconds." } },
-      "es" : { "stringUnit" : { "state" : "translated", "value" : "H.264 se reproduce universalmente en plataformas Apple. MP3 es para audio que compartirás con apps que no aceptan AAC / Opus. La conversión se hace en el dispositivo con FFmpeg y puede tardar unos segundos." } },
-      "fr" : { "stringUnit" : { "state" : "translated", "value" : "Le H.264 est lisible universellement sur les plateformes Apple. Le MP3 est utile pour l’audio que vous partagez avec des apps qui n’acceptent pas AAC / Opus. La conversion s’effectue sur l’appareil via FFmpeg et peut prendre quelques secondes." } },
-      "ru" : { "stringUnit" : { "state" : "translated", "value" : "H.264 воспроизводится на всех платформах Apple. MP3 нужен для аудио, которым вы поделитесь с приложениями, не принимающими AAC / Opus. Конвертация выполняется на устройстве через FFmpeg и может занять несколько секунд." } }
     } },
     "Hidden" : { "localizations" : {
       "de" : { "stringUnit" : { "state" : "translated", "value" : "Ausgeblendet" } },

@@ -9,7 +9,9 @@ import SwiftData
 final class DownloadManager {
     static let shared = DownloadManager()
 
-    private static let parallelTransfers = 32
+    /// Concurrent ranged requests per download. Fewer, larger requests keep the same bytes in
+    /// flight with far fewer system-level background tasks.
+    private static let parallelTransfers = 8
 
     private(set) var activeTasks: [DownloadTaskSnapshot] = []
     private(set) var progressByVideoID: [String: Double] = [:]
@@ -105,16 +107,11 @@ final class DownloadManager {
         try Task.checkCancellation()
         log.info("ensureDownloaded(\(video.id, privacy: .public)): network gate passed, spawning download task")
 
-        let lease = DownloadExecutionLease {
-            BackgroundDownloadCoordinator.shared.pauseForExpiration(videoID: video.id)
-        }
         let task = Task<URL, Error> { @MainActor [weak self] in
             guard let self else {
-                lease.end()
                 throw YouTubeServiceError.unknown(NSError(domain: "DownloadManager", code: -1))
             }
             defer {
-                lease.end()
                 self.inflight[video.id] = nil
             }
             do {
@@ -162,16 +159,6 @@ final class DownloadManager {
         }
         for id in runningIDs { cancel(taskID: id) }
         inflight[videoID]?.cancel()
-    }
-
-    /// Stops when iOS expires the background runtime; the persisted request stays for a retry.
-    func interruptForBackgroundExpiration(videoID: String) {
-        log.notice("download[\(videoID, privacy: .public)] interrupted: background runtime expired")
-        inflight[videoID]?.cancel()
-        taskRegistry.interrupt(videoID: videoID)
-        progressByVideoID[videoID] = nil
-        phaseByVideoID[videoID] = nil
-        publishSnapshots()
     }
 
     /// Restarts a failed transfer from the beginning.

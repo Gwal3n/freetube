@@ -14,8 +14,8 @@ final class DownloadStreamTransfer {
         concurrency: Int = 32,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws {
-        try? FileManager.default.removeItem(at: destination)
         var request = URLRequest(url: url)
+        request.timeoutInterval = 30
         if let client {
             request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
@@ -32,40 +32,37 @@ final class DownloadStreamTransfer {
         } else {
             totalBytes = await RangedMediaDownloadService.probeTotalBytes(request: request)
         }
+
         var usedRanges = false
         if let totalBytes, totalBytes > 256 * 1024 {
             do {
-                usedRanges = try await RangedMediaDownloadService.download(
-                    request: request, to: destination, totalBytes: totalBytes,
-                    concurrency: concurrency, onProgress: onProgress
+                try await BackgroundTransferService.shared.downloadRanges(
+                    request: request,
+                    to: destination,
+                    totalBytes: totalBytes,
+                    concurrency: concurrency,
+                    onProgress: onProgress
                 )
+                usedRanges = true
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let failure as DownloadFailure where failure == .forbidden {
+                throw failure
             } catch {
-                log.notice("[\(sourceLabel, privacy: .public)] range transfer failed; retrying as one request: \(String(describing: error), privacy: .public)")
+                log.notice("[\(sourceLabel, privacy: .public)] range transfer failed; retrying as one request: \(error, privacy: .public)")
                 try? FileManager.default.removeItem(at: destination)
             }
         }
 
-        let http: HTTPURLResponse?
-        if usedRanges {
-            http = nil
-        } else {
-            http = try await DirectFileDownloadService.download(
+        if !usedRanges {
+            try await BackgroundTransferService.shared.download(
                 request: request,
                 to: destination,
-                expectedSizeHint: declaredLength,
                 onProgress: onProgress
             )
         }
-        if let http, !(200..<300).contains(http.statusCode) {
-            log.error("[\(sourceLabel, privacy: .public)] HTTP \(http.statusCode, privacy: .public) from \(url.host ?? "?", privacy: .public)\(url.path, privacy: .public)")
-            if http.statusCode == 401 || http.statusCode == 403 {
-                throw DownloadFailure.forbidden
-            }
-            throw DownloadFailure.unavailable
-        }
-        let expected = usedRanges ? (totalBytes ?? -1) : (http?.expectedContentLength ?? -1)
+
+        let expected = totalBytes ?? -1
         let written = (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber)?.int64Value ?? 0
         let seconds = Date().timeIntervalSince(startedAt)
         let rate = seconds > 0 ? Double(written) / seconds / 1_048_576 : 0
