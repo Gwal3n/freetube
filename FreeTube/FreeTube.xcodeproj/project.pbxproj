@@ -9,8 +9,6 @@
 /* Begin PBXBuildFile section */
 		AC591D782FB9E26E009EE538 /* YouTubeKit in Frameworks */ = {isa = PBXBuildFile; productRef = AC591D772FB9E26E009EE538 /* YouTubeKit */; };
 		AC591DA82FB9E35C009EE538 /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = AC591DA72FB9E35C009EE538 /* Kingfisher */; };
-		AC591F022FB9F300009EE538 /* FFmpeg-iOS-Support in Frameworks */ = {isa = PBXBuildFile; productRef = AC591F012FB9F300009EE538 /* FFmpeg-iOS-Support */; };
-		AC591F052FB9F300009EE538 /* FFmpeg-iOS-Lame in Frameworks */ = {isa = PBXBuildFile; productRef = AC591F032FB9F300009EE538 /* FFmpeg-iOS-Lame */; };
 		AC5930012FC00001009EE538 /* FreeTubeStreamKit in Frameworks */ = {isa = PBXBuildFile; productRef = AC5930032FC00001009EE538 /* FreeTubeStreamKit */; };
 /* End PBXBuildFile section */
 
@@ -75,8 +73,6 @@
 			files = (
 				AC591DA82FB9E35C009EE538 /* Kingfisher in Frameworks */,
 				AC591D782FB9E26E009EE538 /* YouTubeKit in Frameworks */,
-				AC591F022FB9F300009EE538 /* FFmpeg-iOS-Support in Frameworks */,
-				AC591F052FB9F300009EE538 /* FFmpeg-iOS-Lame in Frameworks */,
 				AC5930012FC00001009EE538 /* FreeTubeStreamKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -577,17 +573,9 @@
 			package = AC591DA62FB9E35C009EE538 /* XCRemoteSwiftPackageReference "Kingfisher" */;
 			productName = Kingfisher;
 		};
-		AC591F012FB9F300009EE538 /* FFmpeg-iOS-Support */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = "FFmpeg-iOS-Support";
-		};
-		AC591F032FB9F300009EE538 /* FFmpeg-iOS-Lame */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = AC591F042FB9F300009EE538 /* XCRemoteSwiftPackageReference "FFmpeg-iOS-Lame" */;
-			productName = "FFmpeg-iOS-Lame";
-		};
 		AC5930032FC00001009EE538 /* FreeTubeStreamKit */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "FreeTubeStreamKit" */;
 			productName = FreeTubeStreamKit;
 		};
 /* End XCSwiftPackageProductDependency section */

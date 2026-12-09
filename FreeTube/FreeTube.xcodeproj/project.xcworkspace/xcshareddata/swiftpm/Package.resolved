@@ -1,24 +1,6 @@
 {
   "pins" : [
     {
-      "identity" : "ffmpeg-ios-lame",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/kewlbear/FFmpeg-iOS-Lame",
-      "state" : {
-        "revision" : "1808fa5a1263c5e216646cd8421fc7dcb70520cc",
-        "version" : "0.0.6-b20230730-000000"
-      }
-    },
-    {
-      "identity" : "ffmpeg-ios-support",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/kewlbear/FFmpeg-iOS-Support",
-      "state" : {
-        "revision" : "be3bd9149ac53760e8725652eee99c405b2be47a",
-        "version" : "0.0.2"
-      }
-    },
-    {
       "identity" : "kingfisher",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/onevcat/Kingfisher.git",
