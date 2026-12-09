@@ -139,7 +139,9 @@ final class BackgroundDownloadCoordinator {
         let currentRun = resumeTask
         // Expiration only ends this processing task: the transfer continues in the background session.
         task.expirationHandler = { [weak self] in
-            self?.log.notice("Background processing expired; transfers continue in the background session")
+            Task { @MainActor [weak self] in
+                self?.log.notice("Background processing expired; transfers continue in the background session")
+            }
         }
         Task { @MainActor [weak self] in
             await currentRun?.value
