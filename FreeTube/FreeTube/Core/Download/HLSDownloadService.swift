@@ -13,6 +13,7 @@ nonisolated enum HLSDownloadService {
 
     /// Segments are small, so several requests stay in flight while the players' order is kept.
     private static let concurrentSegments = 6
+    private static let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
 
     static func download(
         manifest: URL,
@@ -67,6 +68,7 @@ nonisolated enum HLSDownloadService {
 
         let parts = segments.indices.map { destination.appendingPathExtension("part-\($0)") }
         defer { parts.forEach { try? FileManager.default.removeItem(at: $0) } }
+        log.info("hls \(destination.lastPathComponent): segments=\(segments.count) ext=\(segments[0].url.pathExtension) init=\(media.initSegment != nil)")
 
         var completed = 0
         var next = 0
@@ -87,6 +89,15 @@ nonisolated enum HLSDownloadService {
             }
         }
         try assemble(parts, into: destination)
+        let head = Self.header(of: destination)
+        log.info("hls \(destination.lastPathComponent): assembled bytes=\(fileSize(at: destination)) head=\(head)")
+    }
+
+    private static func header(of url: URL) -> String {
+        guard let input = try? FileHandle(forReadingFrom: url) else { return "unreadable" }
+        defer { try? input.close() }
+        let bytes = (try? input.read(upToCount: 12)) ?? Data()
+        return bytes.map { String(format: "%02x", $0) }.joined(separator: " ")
     }
 
     /// One segment, retried so a dropped connection does not restart the whole download.

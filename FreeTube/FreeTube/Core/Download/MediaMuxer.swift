@@ -7,14 +7,18 @@ import Foundation
 /// length (fragmented MP4 timestamps), and a mismatch reports failure.
 @available(iOS 17.0, *)
 nonisolated enum MediaMuxer {
+    private static let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
+
     /// Video plus audio into one MP4. False when the composition, the export or the result is unusable.
     static func combine(video: URL, audio: URL, into destination: URL) async -> Bool {
         let composition = AVMutableComposition()
         do {
             let videoAsset = AVURLAsset(url: video)
             let audioAsset = AVURLAsset(url: audio)
-            guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first,
-                  let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first,
+            let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
+            let audioTracks = try await audioAsset.loadTracks(withMediaType: .audio)
+            guard let sourceVideo = videoTracks.first,
+                  let sourceAudio = audioTracks.first,
                   let videoTrack = composition.addMutableTrack(
                       withMediaType: .video,
                       preferredTrackID: kCMPersistentTrackID_Invalid
@@ -22,7 +26,10 @@ nonisolated enum MediaMuxer {
                   let audioTrack = composition.addMutableTrack(
                       withMediaType: .audio,
                       preferredTrackID: kCMPersistentTrackID_Invalid
-                  ) else { return false }
+                  ) else {
+                log.error("mux: no readable tracks videoTracks=\(videoTracks.count) audioTracks=\(audioTracks.count)")
+                return false
+            }
             let videoDuration = try await videoAsset.load(.duration)
             let audioDuration = try await audioAsset.load(.duration)
             try videoTrack.insertTimeRange(
@@ -39,6 +46,7 @@ nonisolated enum MediaMuxer {
             let longest = videoDuration.seconds >= audioDuration.seconds ? videoDuration : audioDuration
             return await export(composition, to: destination, expected: longest)
         } catch {
+            log.error("mux: insert failed: \(error, privacy: .public)")
             return false
         }
     }
@@ -93,6 +101,8 @@ nonisolated enum MediaMuxer {
             exporter.cancelExport()
         }
         guard exporter.status == .completed else {
+            let reason = exporter.error.map { "\(($0 as NSError).domain)/\(($0 as NSError).code)" } ?? "none"
+            log.error("mux: export status=\(exporter.status.rawValue) error=\(reason)")
             try? FileManager.default.removeItem(at: destination)
             return false
         }
@@ -106,8 +116,15 @@ nonisolated enum MediaMuxer {
     /// A wrong length is the failure this guards against, so a mismatch counts as failure.
     private static func hasExpectedDuration(_ url: URL, expected: CMTime) async -> Bool {
         guard expected.isValid, expected.isNumeric, expected.seconds > 0 else { return true }
-        guard let actual = try? await AVURLAsset(url: url).load(.duration) else { return false }
+        guard let actual = try? await AVURLAsset(url: url).load(.duration) else {
+            log.error("mux: output unreadable")
+            return false
+        }
         let tolerance = max(2, expected.seconds * 0.02)
-        return abs(actual.seconds - expected.seconds) <= tolerance
+        if abs(actual.seconds - expected.seconds) > tolerance {
+            log.error("mux: duration \(actual.seconds)s expected \(expected.seconds)s")
+            return false
+        }
+        return true
     }
 }
