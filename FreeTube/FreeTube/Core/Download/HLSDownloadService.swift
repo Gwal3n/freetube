@@ -12,7 +12,8 @@ nonisolated enum HLSDownloadService {
     }
 
     /// Segments are small, so several requests stay in flight while the players' order is kept.
-    private static let concurrentSegments = 6
+    /// Sixteen kept a 1080p download at about 3 MB/s.
+    private static let concurrentSegments = 16
     private static let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
 
     static func download(

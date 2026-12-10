@@ -12,9 +12,6 @@ struct FallbackDownloadSource: Sendable {
 @MainActor
 final class DownloadSourceSelector {
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
-    /// The bundled signature solver cannot decipher the current player JS, so the direct attempt
-    /// fails after several seconds before every HLS fallback. Retry it only while it works.
-    private var directSourceWorks: Bool?
 
     /// Prefer TVHTML5's direct URLs, then use YouTubeKit's player-JS format extraction when
     /// cipher-protected URLs leave the first response without usable formats.
@@ -43,30 +40,13 @@ final class DownloadSourceSelector {
         }
     }
 
-    /// Prefer direct URLs: a ranged transfer is faster than HLS segments. HLS is the fallback, and
-    /// `MediaMuxer.streamHLS` saves it through AVFoundation when the CDN refuses the direct URLs.
+    /// HLS first: its segments are small, so a dropped connection costs one segment instead of the
+    /// whole transfer. The CDN also refuses many of the ranged direct requests, and one refused part
+    /// used to discard every part already on disk. Direct URLs remain the fallback for a video with
+    /// no manifest.
     func nativeSource(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
-        let service = NativeStreamService()
-        if !video.isLive, directSourceWorks != false {
-            do {
-                let source: NativeStreamResult
-                if quality == .audioOnly {
-                    source = try await service.resolveProgressive(video: video, quality: quality)
-                    log.info("native-download[\(video.id, privacy: .public)] selected direct audio source")
-                } else {
-                    source = try await service.resolvePaired(video: video, quality: quality)
-                    log.info("native-download[\(video.id, privacy: .public)] selected direct paired source")
-                }
-                directSourceWorks = true
-                return source
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                directSourceWorks = false
-                let nsError = error as NSError
-                log.notice("native-download[\(video.id, privacy: .public)] no direct source (\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)); HLS for the rest of this launch")
-            }
-        }
-        return try await service.resolve(video: video, quality: quality)
+        let source = try await NativeStreamService().resolve(video: video, quality: quality)
+        log.info("native-download[\(video.id, privacy: .public)] source=\(String(describing: source.mediaKind), privacy: .public)")
+        return source
     }
 }
