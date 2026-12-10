@@ -196,8 +196,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                 log.notice("[\(part.url.lastPathComponent, privacy: .public)] attempt failed at \(received, privacy: .public) of \(part.length, privacy: .public): \(error, privacy: .public)")
             }
             failures += 1
-            if failures > 5 { throw DownloadFailure.incompleteTransfer }
-            try await Task.sleep(for: .milliseconds(500 * failures))
+            if failures > 10 { throw DownloadFailure.incompleteTransfer }
+            try await Task.sleep(for: .milliseconds(min(4000, 500 * failures)))
         }
         return received
     }
@@ -232,6 +232,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             throw DownloadFailure.unavailable
         }
         guard expectedStatus == nil || response.statusCode == expectedStatus else {
+            let contentRange = response.value(forHTTPHeaderField: "Content-Range") ?? "none"
+            log.notice("[\(destination.lastPathComponent, privacy: .public)] expected HTTP \(String(describing: expectedStatus), privacy: .public), got \(response.statusCode, privacy: .public) Content-Range=\(contentRange, privacy: .public)")
             throw response.statusCode == 200 ? DownloadFailure.incompleteTransfer : DownloadFailure.unavailable
         }
         return response
