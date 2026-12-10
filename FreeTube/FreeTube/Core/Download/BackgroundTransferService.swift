@@ -17,12 +17,21 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadTransfer")
     private let lock = NSLock()
-    private var partURLs: [Int: URL] = [:]
-    private var expectedStatuses: [Int: Int] = [:]
-    private var progressHandlers: [Int: @Sendable (Int64, Int64) -> Void] = [:]
+    private var transfers: [Int: Transfer] = [:]
     private var completions: [Int: CheckedContinuation<Void, Error>] = [:]
     private var sessionCompletion: (() -> Void)?
     private var session: URLSession!
+
+    /// What one task does with the bytes it receives: the file they belong to, the status the
+    /// response must carry, and whether they continue a file the CDN already stopped short of.
+    private struct Transfer: Sendable {
+        let destination: URL
+        let expectedStatus: Int?
+        let appending: Bool
+        let progressOffset: Int64
+        let progressTotal: Int64
+        let onProgress: @Sendable (Int64, Int64) -> Void
+    }
 
     private override init() {
         super.init()
@@ -64,15 +73,54 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     // MARK: - Transfers
 
-    /// One request into `destination`.
+    /// One request into `destination`. The CDN ends some responses early, so with a known size the
+    /// missing tail is requested from the byte already on disk instead of failing the download.
     func download(
         request: URLRequest,
         to destination: URL,
+        expectedBytes: Int64? = nil,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws {
         try? FileManager.default.removeItem(at: destination)
         try createDirectory(for: destination)
-        _ = try await transfer(request, to: destination, expecting: nil, onProgress: onProgress)
+        var received: Int64 = 0
+        var failures = 0
+        repeat {
+            var ranged = request
+            ranged.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            if received > 0 {
+                ranged.setValue("bytes=\(received)-", forHTTPHeaderField: "Range")
+            }
+            do {
+                _ = try await transfer(
+                    ranged,
+                    to: destination,
+                    expecting: received > 0 ? 206 : nil,
+                    appending: received > 0,
+                    progressOffset: received,
+                    progressTotal: expectedBytes ?? -1,
+                    onProgress: onProgress
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let failure as DownloadFailure where failure == .forbidden {
+                throw failure
+            } catch {
+                // A dropped connection resumes from the bytes already on disk, not from zero.
+                failures += 1
+                if failures > 3 { throw error }
+                continue
+            }
+            failures = 0
+            let written = Self.fileSize(at: destination)
+            guard written > received else {
+                throw DownloadFailure.incompleteTransfer
+            }
+            received = written
+        } while expectedBytes.map { received < $0 } ?? false
+        if let expectedBytes, received != expectedBytes {
+            throw DownloadFailure.incompleteTransfer
+        }
     }
 
     /// Ranged parallel requests into `destination`, assembled in order once every part is on disk.
@@ -113,23 +161,50 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         try Self.assemble(parts.map(\.url), into: destination)
     }
 
-    /// Returns the bytes the part actually received; a short part would corrupt the assembled file.
+    /// The part's bytes, completed by another request when the CDN stops the response early.
     private func downloadPart(_ part: Part, request: URLRequest) async throws -> Int64 {
-        var ranged = request
-        ranged.setValue("bytes=\(part.start)-\(part.end)", forHTTPHeaderField: "Range")
-        ranged.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        _ = try await transfer(ranged, to: part.url, expecting: 206, onProgress: { _, _ in })
-        let written = (try? FileManager.default.attributesOfItem(atPath: part.url.path)[.size] as? NSNumber)?.int64Value ?? 0
-        guard written == part.length else {
-            throw DownloadFailure.incompleteTransfer
+        var received: Int64 = 0
+        var failures = 0
+        while received < part.length {
+            var ranged = request
+            ranged.setValue("bytes=\(part.start + received)-\(part.end)", forHTTPHeaderField: "Range")
+            ranged.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            do {
+                _ = try await transfer(
+                    ranged,
+                    to: part.url,
+                    expecting: 206,
+                    appending: received > 0,
+                    progressOffset: 0,
+                    progressTotal: -1,
+                    onProgress: { _, _ in }
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let failure as DownloadFailure where failure == .forbidden {
+                throw failure
+            } catch {
+                failures += 1
+                if failures > 3 { throw error }
+                continue
+            }
+            failures = 0
+            let written = Self.fileSize(at: part.url)
+            guard written > received else {
+                throw DownloadFailure.incompleteTransfer
+            }
+            received = written
         }
-        return written
+        return received
     }
 
     private func transfer(
         _ request: URLRequest,
         to destination: URL,
         expecting expectedStatus: Int?,
+        appending: Bool,
+        progressOffset: Int64,
+        progressTotal: Int64,
         onProgress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws -> HTTPURLResponse {
         try Task.checkCancellation()
@@ -137,9 +212,14 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         let task = session.downloadTask(with: request)
         let identifier = task.taskIdentifier
         lock.lock()
-        partURLs[identifier] = destination
-        expectedStatuses[identifier] = expectedStatus
-        progressHandlers[identifier] = onProgress
+        transfers[identifier] = Transfer(
+            destination: destination,
+            expectedStatus: expectedStatus,
+            appending: appending,
+            progressOffset: progressOffset,
+            progressTotal: progressTotal,
+            onProgress: onProgress
+        )
         lock.unlock()
 
         try await waitForCompletion(of: task, identifier: identifier)
@@ -180,16 +260,17 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     ) {
         let identifier = downloadTask.taskIdentifier
         lock.lock()
-        let destination = partURLs[identifier]
-        let expectedStatus = expectedStatuses[identifier]
+        let transfer = transfers[identifier]
         lock.unlock()
 
-        guard let destination else { return }
+        guard let transfer else { return }
+        let destination = transfer.destination
         guard let response = downloadTask.response as? HTTPURLResponse else {
             finish(identifier, .failure(DownloadFailure.unavailable))
             return
         }
         let status = response.statusCode
+        let expectedStatus = transfer.expectedStatus
         guard (200..<300).contains(status), expectedStatus == nil || status == expectedStatus else {
             let failure: DownloadFailure = status == 401 || status == 403 ? .forbidden : .unavailable
             log.error("transfer failed HTTP \(status, privacy: .public) for \(destination.lastPathComponent, privacy: .public)")
@@ -198,8 +279,12 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         }
         do {
             // The temporary file is only valid inside this callback.
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: location, to: destination)
+            if transfer.appending {
+                try Self.append(location, to: destination)
+            } else {
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: location, to: destination)
+            }
         } catch {
             log.error("could not keep \(destination.lastPathComponent, privacy: .public): \(error, privacy: .public)")
             finish(identifier, .failure(DownloadFailure.incompleteTransfer))
@@ -214,17 +299,19 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         totalBytesExpectedToWrite: Int64
     ) {
         lock.lock()
-        let handler = progressHandlers[downloadTask.taskIdentifier]
+        let transfer = transfers[downloadTask.taskIdentifier]
         lock.unlock()
-        handler?(totalBytesWritten, totalBytesExpectedToWrite)
+        guard let transfer else { return }
+        let total = transfer.progressTotal > 0 ? transfer.progressTotal : totalBytesExpectedToWrite
+        transfer.onProgress(transfer.progressOffset + totalBytesWritten, total)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let identifier = task.taskIdentifier
         guard let error else {
-            // Success: `didFinishDownloadingTo` has already moved the file into place.
+            // Success: `didFinishDownloadingTo` has already written the bytes into place.
             lock.lock()
-            let destination = partURLs[identifier]
+            let destination = transfers[identifier]?.destination
             lock.unlock()
             if let destination, FileManager.default.fileExists(atPath: destination.path) {
                 finish(identifier, .success(()))
@@ -261,11 +348,25 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     private func finish(_ identifier: Int, _ result: Result<Void, Error>) {
         lock.lock()
         let continuation = completions.removeValue(forKey: identifier)
-        partURLs[identifier] = nil
-        expectedStatuses[identifier] = nil
-        progressHandlers[identifier] = nil
+        transfers[identifier] = nil
         lock.unlock()
         continuation?.resume(with: result)
+    }
+
+    /// Joins the response's temporary file onto a file the CDN stopped short of.
+    private static func append(_ source: URL, to destination: URL) throws {
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        try output.seekToEnd()
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        while let chunk = try input.read(upToCount: 1_048_576), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+        }
+    }
+
+    private static func fileSize(at url: URL) -> Int64 {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.int64Value ?? 0
     }
 
     private func createDirectory(for destination: URL) throws {

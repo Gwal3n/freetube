@@ -58,6 +58,7 @@ final class DownloadStreamTransfer {
             try await BackgroundTransferService.shared.download(
                 request: request,
                 to: destination,
+                expectedBytes: totalBytes,
                 onProgress: onProgress
             )
         }
