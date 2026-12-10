@@ -161,7 +161,9 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         try Self.assemble(parts.map(\.url), into: destination)
     }
 
-    /// The part's bytes, completed by another request when the CDN stops the response early.
+    /// The part's bytes. A response that ends early or adds nothing is retried from the bytes already
+    /// on disk, with a growing pause. Only repeated failure fails the part, so one slow part does not
+    /// cancel the other parts.
     private func downloadPart(_ part: Part, request: URLRequest) async throws -> Int64 {
         var received: Int64 = 0
         var failures = 0
@@ -179,21 +181,23 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                     progressTotal: -1,
                     onProgress: { _, _ in }
                 )
+                let written = Self.fileSize(at: part.url)
+                if written > received {
+                    received = written
+                    failures = 0
+                    continue
+                }
+                log.notice("[\(part.url.lastPathComponent, privacy: .public)] no new bytes at \(received, privacy: .public) of \(part.length, privacy: .public)")
             } catch is CancellationError {
                 throw CancellationError()
             } catch let failure as DownloadFailure where failure == .forbidden {
                 throw failure
             } catch {
-                failures += 1
-                if failures > 3 { throw error }
-                continue
+                log.notice("[\(part.url.lastPathComponent, privacy: .public)] attempt failed at \(received, privacy: .public) of \(part.length, privacy: .public): \(error, privacy: .public)")
             }
-            failures = 0
-            let written = Self.fileSize(at: part.url)
-            guard written > received else {
-                throw DownloadFailure.incompleteTransfer
-            }
-            received = written
+            failures += 1
+            if failures > 5 { throw DownloadFailure.incompleteTransfer }
+            try await Task.sleep(for: .milliseconds(500 * failures))
         }
         return received
     }
