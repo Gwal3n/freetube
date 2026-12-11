@@ -1,7 +1,7 @@
 import Foundation
 
-/// Reads HLS manifests: the preferred audio rendition for playback, the rendition playlists a
-/// download needs, and the segments a media playlist lists.
+/// Reads a multivariant HLS manifest far enough to find the preferred audio rendition's media
+/// playlist. Playback needs this for audio-only sessions; downloads use DASH streams instead.
 @available(iOS 17.0, *)
 nonisolated final class HLSManifestReader: @unchecked Sendable {
     private let session: URLSession
@@ -11,59 +11,7 @@ nonisolated final class HLSManifestReader: @unchecked Sendable {
     }
 
     func preferredAudioPlaylistURL(from manifestURL: URL) async throws -> URL? {
-        let text = try await manifestText(at: manifestURL)
-        return Self.preferred(from: Self.audioRenditions(in: text, baseURL: manifestURL))?.url
-    }
-
-    /// What a manifest lists: one media playlist, or a video variant and an optional audio rendition.
-    enum Playlists: Sendable {
-        case single(URL)
-        case variants(video: URL, audio: URL?)
-    }
-
-    func playlists(inManifestAt manifestURL: URL, maxHeight: Int) async throws -> Playlists {
-        let text = try await manifestText(at: manifestURL)
-        guard let video = Self.preferredVariant(
-            Self.videoVariants(in: text, baseURL: manifestURL),
-            maxHeight: maxHeight
-        ) else { return .single(manifestURL) }
-        let audio = Self.preferred(from: Self.audioRenditions(in: text, baseURL: manifestURL))?.url
-        return .variants(video: video.url, audio: audio)
-    }
-
-    func mediaPlaylist(at playlistURL: URL) async throws -> HLSMediaPlaylist {
-        let text = try await manifestText(at: playlistURL)
-        var initSegment: HLSSegment?
-        var segments: [HLSSegment] = []
-        var pendingBytes: ClosedRange<Int64>?
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.hasPrefix("#EXT-X-KEY:") {
-                let attributes = Self.parseAttributes(String(line.dropFirst("#EXT-X-KEY:".count)))
-                if let method = attributes["METHOD"], method != "NONE" {
-                    throw HLSManifestError.encrypted
-                }
-            } else if line.hasPrefix("#EXT-X-MAP:") {
-                let attributes = Self.parseAttributes(String(line.dropFirst("#EXT-X-MAP:".count)))
-                if let uri = attributes["URI"], let url = Self.resolve(uri, relativeTo: playlistURL) {
-                    initSegment = HLSSegment(url: url, bytes: Self.byteRange(attributes["BYTERANGE"]))
-                }
-            } else if line.hasPrefix("#EXT-X-BYTERANGE:") {
-                pendingBytes = Self.byteRange(String(line.dropFirst("#EXT-X-BYTERANGE:".count)))
-            } else if !line.isEmpty, !line.hasPrefix("#") {
-                if let url = Self.resolve(line, relativeTo: playlistURL) {
-                    segments.append(HLSSegment(url: url, bytes: pendingBytes))
-                }
-                pendingBytes = nil
-            }
-        }
-        return HLSMediaPlaylist(initSegment: initSegment, segments: segments)
-    }
-
-    // MARK: - Fetching
-
-    private func manifestText(at url: URL) async throws -> String {
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: manifestURL)
         request.timeoutInterval = 30
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse,
@@ -72,7 +20,7 @@ nonisolated final class HLSManifestReader: @unchecked Sendable {
               text.hasPrefix("#EXTM3U") else {
             throw HLSManifestError.invalidPlaylist
         }
-        return text
+        return Self.preferred(from: Self.audioRenditions(in: text, baseURL: manifestURL))?.url
     }
 
     // MARK: - Parsing
@@ -82,12 +30,6 @@ nonisolated final class HLSManifestReader: @unchecked Sendable {
         let name: String
         let isDefault: Bool
         let isAutoSelect: Bool
-    }
-
-    private struct VideoVariant {
-        let url: URL
-        let height: Int
-        let bandwidth: Int
     }
 
     private static func audioRenditions(in text: String, baseURL: URL) -> [AudioRendition] {
@@ -109,38 +51,6 @@ nonisolated final class HLSManifestReader: @unchecked Sendable {
         return renditions
     }
 
-    private static func videoVariants(in text: String, baseURL: URL) -> [VideoVariant] {
-        var variants: [VideoVariant] = []
-        var pending: (height: Int, bandwidth: Int)?
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.hasPrefix("#EXT-X-STREAM-INF:") {
-                let attributes = parseAttributes(String(line.dropFirst("#EXT-X-STREAM-INF:".count)))
-                let height = Int((attributes["RESOLUTION"] ?? "").split(separator: "x").last ?? "") ?? 0
-                pending = (height, Int(attributes["BANDWIDTH"] ?? "") ?? 0)
-            } else if !line.isEmpty, !line.hasPrefix("#"), let info = pending {
-                if let url = resolve(line, relativeTo: baseURL) {
-                    variants.append(VideoVariant(url: url, height: info.height, bandwidth: info.bandwidth))
-                }
-                pending = nil
-            }
-        }
-        return variants
-    }
-
-    /// The tallest variant within `maxHeight`; the shortest when every variant is above it.
-    private static func preferredVariant(_ variants: [VideoVariant], maxHeight: Int) -> VideoVariant? {
-        let measured = variants.filter { $0.height > 0 }
-        guard !measured.isEmpty else {
-            return variants.max { $0.bandwidth < $1.bandwidth }
-        }
-        let withinLimit = measured.filter { $0.height <= maxHeight }
-        if let tallest = withinLimit.max(by: { ($0.height, $0.bandwidth) < ($1.height, $1.bandwidth) }) {
-            return tallest
-        }
-        return measured.min { $0.height < $1.height }
-    }
-
     /// Dubbed tracks are never the original audio, so they sort last.
     private static func preferred(from renditions: [AudioRendition]) -> AudioRendition? {
         renditions.first { $0.isDefault && !$0.name.localizedCaseInsensitiveContains("dubbed") }
@@ -148,15 +58,6 @@ nonisolated final class HLSManifestReader: @unchecked Sendable {
             ?? renditions.first { $0.isAutoSelect && !$0.name.localizedCaseInsensitiveContains("dubbed") }
             ?? renditions.first { !$0.name.localizedCaseInsensitiveContains("dubbed") }
             ?? renditions.first
-    }
-
-    /// `length@offset` of a single-file playlist, as an inclusive byte range.
-    private static func byteRange(_ value: String?) -> ClosedRange<Int64>? {
-        guard let value, !value.isEmpty else { return nil }
-        let pieces = value.split(separator: "@")
-        guard let length = Int64(pieces[0]) else { return nil }
-        let offset = pieces.count > 1 ? (Int64(pieces[1]) ?? 0) : 0
-        return offset...(offset + length - 1)
     }
 
     private static func parseAttributes(_ input: String) -> [String: String] {
@@ -190,22 +91,7 @@ nonisolated final class HLSManifestReader: @unchecked Sendable {
     }
 }
 
-/// One resource of a media playlist: the init segment or a media segment. A single-file playlist
-/// keeps them all inside one file and marks each with a byte range.
-@available(iOS 17.0, *)
-nonisolated struct HLSSegment: Sendable {
-    let url: URL
-    let bytes: ClosedRange<Int64>?
-}
-
-@available(iOS 17.0, *)
-nonisolated struct HLSMediaPlaylist: Sendable {
-    let initSegment: HLSSegment?
-    let segments: [HLSSegment]
-}
-
 @available(iOS 17.0, *)
 private enum HLSManifestError: Error {
     case invalidPlaylist
-    case encrypted
 }

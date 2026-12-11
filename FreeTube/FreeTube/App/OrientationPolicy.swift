@@ -43,7 +43,7 @@ enum OrientationPolicy {
     }
 }
 
-/// Supplies `OrientationPolicy` to UIKit and hands background transfer events back to the downloader.
+/// Supplies `OrientationPolicy` to UIKit.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "Orientation")
 
@@ -54,14 +54,5 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let orientations = OrientationPolicy.supportedOrientations
         log.debug("Supported orientations requested: \(orientations.rawValue, privacy: .public)")
         return orientations
-    }
-
-    /// The system relaunches the app to deliver transfers that finished while it was suspended.
-    func application(
-        _ application: UIApplication,
-        handleEventsForBackgroundURLSession identifier: String,
-        completionHandler: @escaping () -> Void
-    ) {
-        BackgroundTransferService.handleEvents(identifier: identifier, completionHandler: completionHandler)
     }
 }

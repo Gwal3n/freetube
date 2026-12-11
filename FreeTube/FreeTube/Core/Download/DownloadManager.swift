@@ -9,10 +9,6 @@ import SwiftData
 final class DownloadManager {
     static let shared = DownloadManager()
 
-    /// Concurrent ranged requests per download. Fewer, larger requests keep the same bytes in
-    /// flight with far fewer system-level background tasks.
-    private static let parallelTransfers = 8
-
     private(set) var activeTasks: [DownloadTaskSnapshot] = []
     private(set) var progressByVideoID: [String: Double] = [:]
     /// "video", "audio", or "muxing".
@@ -25,7 +21,6 @@ final class DownloadManager {
     @ObservationIgnored private let mediaFinalizer = DownloadMediaFinalizer()
     @ObservationIgnored private let metadataWriter = DownloadMetadataWriter()
     @ObservationIgnored private let sourceSelector = DownloadSourceSelector()
-    @ObservationIgnored private let streamTransfer = DownloadStreamTransfer()
     private let preferences = UserPreferences()
     @ObservationIgnored private let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
     @ObservationIgnored private let networkGate: DownloadNetworkGate
@@ -323,6 +318,7 @@ final class DownloadManager {
                 log.notice("native-download[\(video.id, privacy: .public)] authorization failed; invalidating the signed URL and resolving once more")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-\(quality.rawValue)")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-paired-\(quality.rawValue)")
+                await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-progressive-\(quality.rawValue)")
                 do {
                     let refreshed = try await sourceSelector.nativeSource(video: video, quality: quality)
                     try await downloadResolvedSource(
@@ -527,14 +523,19 @@ final class DownloadManager {
                 )
             }
         }
-        try await streamTransfer.download(
-            from: url,
+        try await MediaStreamDownloader.download(
+            url,
             to: destination,
             client: client,
-            sourceLabel: sourceLabel,
-            concurrency: Self.parallelTransfers,
+            label: sourceLabel,
             onProgress: reportProgress
         )
+        guard let size = try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? NSNumber,
+              size.int64Value >= DownloadMediaFinalizer.minimumFileSize else {
+            log.error("[\(sourceLabel, privacy: .public)] refusing undersized stream")
+            try? FileManager.default.removeItem(at: destination)
+            throw DownloadFailure.incompleteTransfer
+        }
     }
 
     /// Retries on CDN 403 with the next alternate itag.
@@ -630,47 +631,6 @@ final class DownloadManager {
             ))
             try await remuxAudio(temporaryAudio, to: destination)
             try Task.checkCancellation()
-            return
-        }
-
-        if source.mediaKind == .hls {
-            // HLS is the only source left when the CDN refuses every direct URL. Its segments are
-            // fetched here because AVFoundation cannot export an HLS asset to a file itself.
-            phaseByVideoID[video.id] = "stream"
-            let reportProgress: @Sendable (Double) -> Void = { [weak self] fraction in
-                Task { @MainActor [weak self] in
-                    guard let self, !self.taskRegistry.isCancelled(snapshotID) else { return }
-                    guard self.taskRegistry.shouldPublishProgress(for: video.id) else { return }
-                    self.publish(snapshot: DownloadTaskSnapshot(
-                        id: snapshotID, videoID: video.id, title: video.title,
-                        state: .downloading(progress: max(0, min(1, fraction))),
-                        createdAt: .now
-                    ))
-                }
-            }
-            let files = try await HLSDownloadService.download(
-                manifest: source.url,
-                into: destination.deletingLastPathComponent(),
-                stem: destination.deletingPathExtension().lastPathComponent,
-                maxHeight: DownloadFormatPolicy.targetHeight(for: quality),
-                audioOnly: audioOnly,
-                onProgress: reportProgress
-            )
-            defer {
-                try? FileManager.default.removeItem(at: files.media)
-                if let audio = files.audio { try? FileManager.default.removeItem(at: audio) }
-            }
-            phaseByVideoID[video.id] = "muxing"
-            if let audio = files.audio {
-                try await mediaFinalizer.mux(video: files.media, audio: audio, destination: destination)
-            } else if audioOnly {
-                try await remuxAudio(files.media, to: destination)
-            } else {
-                // A manifest without an audio rendition carries both tracks in the variant itself.
-                guard await MediaMuxer.remux(files.media, into: destination) else {
-                    throw DownloadFailure.remuxFailed
-                }
-            }
             return
         }
 

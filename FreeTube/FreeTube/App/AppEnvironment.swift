@@ -23,9 +23,6 @@ final class AppEnvironment {
         _ = LogFileWriter.shared
         AudioSessionConfigurator.configure()
         RemoteCommandCenter.wire(to: playerStateManager)
-        // Create the background session at launch so a relaunch for finished transfers has its delegate.
-        BackgroundTransferService.removeOrphansAtLaunch()
-        _ = BackgroundTransferService.shared
         BackgroundDownloadCoordinator.shared.registerBackgroundTasks()
         BackgroundDownloadCoordinator.shared.resumePending()
         // Explicit local-playlist metadata jobs are app-owned, not tied to a playlist screen.

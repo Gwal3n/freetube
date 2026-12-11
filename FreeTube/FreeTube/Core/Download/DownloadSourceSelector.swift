@@ -40,12 +40,13 @@ final class DownloadSourceSelector {
         }
     }
 
-    /// HLS first: its segments are small, so a dropped connection costs one segment instead of the
-    /// whole transfer. The CDN also refuses many of the ranged direct requests, and one refused part
-    /// used to discard every part already on disk. Direct URLs remain the fallback for a video with
-    /// no manifest.
+    /// YouTube's DASH files, MP4 video plus M4A audio, as NewPipe downloads them. HLS is not used:
+    /// it arrives as MPEG-TS, which AVFoundation cannot write to a file.
     func nativeSource(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
-        let source = try await NativeStreamService().resolve(video: video, quality: quality)
+        let service = NativeStreamService()
+        let source = quality == .audioOnly
+            ? try await service.resolveProgressive(video: video, quality: quality)
+            : try await service.resolvePaired(video: video, quality: quality)
         log.info("native-download[\(video.id, privacy: .public)] source=\(String(describing: source.mediaKind), privacy: .public)")
         return source
     }

@@ -137,10 +137,10 @@ final class BackgroundDownloadCoordinator {
         log.info("Background download processing started with \(self.pending.count, privacy: .public) pending requests")
         resumePending()
         let currentRun = resumeTask
-        // Expiration only ends this processing task: the transfer continues in the background session.
+        // The request stays queued, so an unfinished download resumes on the next launch.
         task.expirationHandler = { [weak self] in
             Task { @MainActor [weak self] in
-                self?.log.notice("Background processing expired; transfers continue in the background session")
+                self?.log.notice("Background processing expired; pending downloads resume on the next launch")
             }
         }
         Task { @MainActor [weak self] in
