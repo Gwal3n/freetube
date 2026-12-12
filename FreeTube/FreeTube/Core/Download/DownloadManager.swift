@@ -314,6 +314,12 @@ final class DownloadManager {
         } catch {
             try? FileManager.default.removeItem(at: destination)
             if Task.isCancelled { throw CancellationError() }
+            // Only the mux failed: the streams are already on disk, and re-downloading them cannot
+            // change the result, so report the failure instead of starting over.
+            if phaseByVideoID[video.id] == "muxing" {
+                log.error("native-download[\(video.id, privacy: .public)] mux failed: \(String(describing: error), privacy: .public)")
+                throw DownloadFailure.wrapping(error)
+            }
             if DownloadFailure.wrapping(error) == .forbidden {
                 log.notice("native-download[\(video.id, privacy: .public)] authorization failed; invalidating the signed URL and resolving once more")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-\(quality.rawValue)")
