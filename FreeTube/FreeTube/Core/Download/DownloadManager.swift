@@ -487,7 +487,10 @@ final class DownloadManager {
         )
         phaseByVideoID[video.id] = "muxing"
 
-        try await mediaFinalizer.mux(video: videoFile, audio: audioFile, destination: destination)
+        try await mediaFinalizer.mux(
+            video: videoFile, audio: audioFile,
+            destination: destination, videoDuration: video.duration
+        )
     }
 
     private func remuxAudio(_ source: URL, to destination: URL) async throws {
@@ -605,7 +608,10 @@ final class DownloadManager {
             )
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
-            try await mediaFinalizer.mux(video: temporaryVideo, audio: temporaryAudio, destination: destination)
+            try await mediaFinalizer.mux(
+                video: temporaryVideo, audio: temporaryAudio,
+                destination: destination, videoDuration: video.duration
+            )
             try Task.checkCancellation()
             return
         }

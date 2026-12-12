@@ -55,8 +55,17 @@ final class DownloadMediaFinalizer {
     }
 
     /// Combines DASH video and audio. AVFoundation copies both tracks without re-encoding.
-    func mux(video: URL, audio: URL, destination: URL) async throws {
-        guard await MediaMuxer.combine(video: video, audio: audio, into: destination) else {
+    /// `videoDuration` is the library's own length: some adaptive sources report a doubled
+    /// duration to AVFoundation, and the muxer only corrects that when the URL lengths prove it.
+    func mux(video: URL, audio: URL, destination: URL, videoDuration: TimeInterval?) async throws {
+        guard await MediaMuxer.combine(
+            video: video,
+            audio: audio,
+            into: destination,
+            videoDurationHint: declaredDuration(of: video),
+            audioDurationHint: declaredDuration(of: audio),
+            referenceDuration: videoDuration
+        ) else {
             log.error("mux failed for \(destination.lastPathComponent, privacy: .public)")
             throw DownloadFailure.remuxFailed
         }
@@ -66,5 +75,13 @@ final class DownloadMediaFinalizer {
         if let duration = try? await asset.load(.duration) {
             log.info("muxed file duration=\(duration.seconds, privacy: .public)s path=\(destination.lastPathComponent, privacy: .public)")
         }
+    }
+
+    /// Signed stream URLs carry their own length as `dur`, which AVFoundation can report doubled.
+    private func declaredDuration(of url: URL) -> TimeInterval? {
+        guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "dur" })?.value,
+              let duration = Double(value), duration.isFinite, duration > 0 else { return nil }
+        return duration
     }
 }
