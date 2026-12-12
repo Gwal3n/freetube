@@ -10,14 +10,7 @@ nonisolated enum MediaMuxer {
     private static let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
 
     /// Video plus audio into one MP4. False when the composition, the export or the result is unusable.
-    static func combine(
-        video: URL,
-        audio: URL,
-        into destination: URL,
-        videoDurationHint: Double? = nil,
-        audioDurationHint: Double? = nil,
-        referenceDuration: Double? = nil
-    ) async -> Bool {
+    static func combine(video: URL, audio: URL, into destination: URL) async -> Bool {
         let composition = AVMutableComposition()
         do {
             let videoAsset = AVURLAsset(url: video)
@@ -37,15 +30,11 @@ nonisolated enum MediaMuxer {
                 log.error("mux: no readable tracks videoTracks=\(videoTracks.count) audioTracks=\(audioTracks.count)")
                 return false
             }
-            let reportedVideo = try await videoAsset.load(.duration)
-            let reportedAudio = try await audioAsset.load(.duration)
-            let videoDuration = try verifiedDuration(
-                reportedVideo, hint: videoDurationHint, reference: referenceDuration ?? audioDurationHint,
-                asset: videoAsset, track: sourceVideo
+            let videoDuration = try measuredDuration(
+                of: try await videoAsset.load(.duration), asset: videoAsset, track: sourceVideo
             )
-            let audioDuration = try verifiedDuration(
-                reportedAudio, hint: audioDurationHint, reference: referenceDuration ?? videoDurationHint,
-                asset: audioAsset, track: sourceAudio
+            let audioDuration = try measuredDuration(
+                of: try await audioAsset.load(.duration), asset: audioAsset, track: sourceAudio
             )
             try videoTrack.insertTimeRange(
                 CMTimeRange(start: .zero, duration: videoDuration),
@@ -60,19 +49,17 @@ nonisolated enum MediaMuxer {
             )
             let longest = CMTimeMaximum(videoDuration, audioDuration)
             guard await export(composition, to: destination, expected: longest) else { return false }
-            if videoDuration != reportedVideo || audioDuration != reportedAudio {
-                let output = AVURLAsset(url: destination)
-                do {
-                    guard let video = try await output.loadTracks(withMediaType: .video).first,
-                          let audio = try await output.loadTracks(withMediaType: .audio).first,
-                          try hasSamples(in: output, track: video, endingAt: videoDuration.seconds),
-                          try hasSamples(in: output, track: audio, endingAt: audioDuration.seconds) else {
-                        throw DownloadFailure.validationFailed
-                    }
-                } catch {
-                    try? FileManager.default.removeItem(at: destination)
-                    throw error
+            let output = AVURLAsset(url: destination)
+            do {
+                guard let video = try await output.loadTracks(withMediaType: .video).first,
+                      let audio = try await output.loadTracks(withMediaType: .audio).first,
+                      try hasSamples(in: output, track: video, endingAt: videoDuration.seconds),
+                      try hasSamples(in: output, track: audio, endingAt: audioDuration.seconds) else {
+                    throw DownloadFailure.validationFailed
                 }
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw error
             }
             return true
         } catch {
@@ -91,7 +78,9 @@ nonisolated enum MediaMuxer {
                       withMediaType: .audio,
                       preferredTrackID: kCMPersistentTrackID_Invalid
                   ) else { return false }
-            let duration = try await asset.load(.duration)
+            let duration = try measuredDuration(
+                of: try await asset.load(.duration), asset: asset, track: sourceAudio
+            )
             try track.insertTimeRange(
                 CMTimeRange(start: .zero, duration: duration),
                 of: sourceAudio,
@@ -110,33 +99,81 @@ nonisolated enum MediaMuxer {
         return await export(asset, to: destination, expected: duration)
     }
 
-    /// AVFoundation reports a doubled duration for some adaptive DASH files: the URL and metadata
-    /// agree on the real length while both tracks' samples stop there. Only that exact case is
-    /// corrected, and it must be proven by samples ending at the shorter length.
-    private static func verifiedDuration(
-        _ reported: CMTime,
-        hint: Double?,
-        reference: Double?,
+    /// Some fragmented DASH files report a doubled duration in their header while the samples end at
+    /// the real length, so the last sample is measured instead of trusting the header. The HLS item
+    /// and the file size both showed the real length; only a header that disagrees is replaced.
+    private static func measuredDuration(
+        of reported: CMTime,
         asset: AVAsset,
         track: AVAssetTrack
     ) throws -> CMTime {
         guard reported.isValid, reported.seconds.isFinite, reported.seconds > 0 else {
             throw DownloadFailure.validationFailed
         }
-        guard let hint, hint.isFinite, hint > 0,
-              let reference, reference.isFinite, reference > 10,
-              abs(hint - reference) <= max(2, reference * 0.05),
-              reported.seconds > reference * 1.8,
-              reported.seconds < reference * 2.2 else {
-            return reported
+        let end = try lastSampleEnd(in: asset, track: track, reported: reported.seconds)
+        guard abs(end - reported.seconds) > max(1, reported.seconds * 0.01) else { return reported }
+        log.notice("mux: header duration \(reported.seconds, privacy: .public)s measured \(end, privacy: .public)s from its samples")
+        return CMTime(seconds: end, preferredTimescale: 600)
+    }
+
+    /// The presentation time of the track's last sample, probed from the end it reports.
+    private static func lastSampleEnd(
+        in asset: AVAsset,
+        track: AVAssetTrack,
+        reported: Double
+    ) throws -> Double {
+        let window = 4.0
+        if let last = try lastTimestamp(
+            in: asset, track: track, from: max(0, reported - window), to: reported
+        ) {
+            return last
         }
-        guard try hasSamples(in: asset, track: track, endingAt: hint),
-              try !hasSamples(in: asset, track: track, startingAt: hint + 1, endingAt: reported.seconds) else {
-            log.notice("mux: doubled duration not confirmed by samples reported=\(reported.seconds, privacy: .public)s hint=\(hint, privacy: .public)s")
-            return reported
+        // The header claims more than the samples contain: find where they really stop.
+        var low = 0.0
+        var high = reported
+        while high - low > window {
+            let mid = (low + high) / 2
+            if try lastTimestamp(in: asset, track: track, from: max(0, mid - window), to: mid) != nil {
+                low = mid
+            } else {
+                high = mid
+            }
         }
-        log.notice("mux: doubled duration corrected to \(hint, privacy: .public)s (reported \(reported.seconds, privacy: .public)s)")
-        return CMTime(seconds: hint, preferredTimescale: 600)
+        guard let last = try lastTimestamp(
+            in: asset, track: track, from: low, to: high + window
+        ) else {
+            throw DownloadFailure.validationFailed
+        }
+        return last
+    }
+
+    /// The latest presentation timestamp carrying samples in the span, or nil when there is none.
+    private static func lastTimestamp(
+        in asset: AVAsset,
+        track: AVAssetTrack,
+        from start: Double,
+        to end: Double
+    ) throws -> Double? {
+        guard start.isFinite, start >= 0, end.isFinite, end > 0, start < end else { return nil }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        guard reader.canAdd(output) else { throw DownloadFailure.validationFailed }
+        reader.add(output)
+        reader.timeRange = CMTimeRange(
+            start: CMTime(seconds: start, preferredTimescale: 600),
+            duration: CMTime(seconds: end - start, preferredTimescale: 600)
+        )
+        guard reader.startReading() else { throw reader.error ?? DownloadFailure.validationFailed }
+        defer { reader.cancelReading() }
+        var last: Double?
+        while let sample = output.copyNextSampleBuffer() {
+            let timestamp = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            guard CMSampleBufferGetNumSamples(sample) > 0,
+                  timestamp.isFinite, timestamp >= start - 0.1 else { continue }
+            if timestamp <= end { last = max(last ?? timestamp, timestamp) }
+        }
+        if reader.status == .failed { throw reader.error ?? DownloadFailure.validationFailed }
+        return last
     }
 
     /// Decodes the given span; headers alone are not proof that samples exist.

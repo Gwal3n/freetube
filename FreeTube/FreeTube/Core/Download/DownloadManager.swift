@@ -488,8 +488,7 @@ final class DownloadManager {
         phaseByVideoID[video.id] = "muxing"
 
         try await mediaFinalizer.mux(
-            video: videoFile, audio: audioFile,
-            destination: destination, videoDuration: video.duration
+            video: videoFile, audio: audioFile, destination: destination
         )
     }
 
@@ -609,8 +608,7 @@ final class DownloadManager {
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
             try await mediaFinalizer.mux(
-                video: temporaryVideo, audio: temporaryAudio,
-                destination: destination, videoDuration: video.duration
+                video: temporaryVideo, audio: temporaryAudio, destination: destination
             )
             try Task.checkCancellation()
             return
