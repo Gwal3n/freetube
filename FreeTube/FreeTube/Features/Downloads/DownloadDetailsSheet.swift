@@ -35,7 +35,7 @@ struct DownloadDetailsSheet: View {
     private var isTransferring: Bool {
         if let snapshot = activeSnapshot {
             switch snapshot.state {
-            case .queued, .downloading, .paused: return true
+            case .queued, .preparing, .downloading, .paused: return true
             case .completed, .failed: return false
             }
         }
@@ -162,12 +162,12 @@ struct DownloadDetailsSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let transferProgress {
                     ProgressView(value: transferProgress)
-                    Text(verbatim: "\(Int((transferProgress * 100).rounded()))%")
+                    Text(verbatim: "\(max(1, Int((transferProgress * 100).rounded())))%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
                     ProgressView()
-                    Text("Starting download…")
+                    Text("Preparing…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

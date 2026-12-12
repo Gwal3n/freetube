@@ -222,7 +222,7 @@ final class PlaylistDownloadCoordinator {
 
     private static func isRunning(_ state: DownloadTaskSnapshot.State) -> Bool {
         switch state {
-        case .queued, .downloading, .paused: return true
+        case .queued, .preparing, .downloading, .paused: return true
         case .completed, .failed: return false
         }
     }

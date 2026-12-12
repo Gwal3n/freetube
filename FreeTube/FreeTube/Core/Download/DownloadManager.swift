@@ -282,7 +282,7 @@ final class DownloadManager {
             phaseByVideoID[video.id] = "stream"
             publish(snapshot: DownloadTaskSnapshot(
                 id: snapshotID, videoID: video.id, title: video.title,
-                state: .downloading(progress: 0), createdAt: .now
+                state: .preparing, createdAt: .now
             ))
             let resolved = try await sourceSelector.nativeSource(video: video, quality: quality)
             try Task.checkCancellation()
@@ -366,8 +366,8 @@ final class DownloadManager {
         status: String,
         downloaded: Int,
         total: Int,
-        speed: Int,
-        eta: Int,
+        bytesPerSecond: Double,
+        secondsRemaining: Double?,
         phase: String,
         snapshotID: String,
         videoID: String,
@@ -380,7 +380,11 @@ final class DownloadManager {
             // The next callback outside the window carries the latest progress.
             guard taskRegistry.shouldPublishProgress(for: videoID) else { return }
 
-            log.debug("download[\(videoID, privacy: .public)] \(phase, privacy: .public) progress: \(String(format: "%.1f", progress * 100), privacy: .public)% (\(downloaded, privacy: .public)/\(total, privacy: .public) B) speed=\(speed, privacy: .public) B/s eta=\(eta, privacy: .public)s")
+            let speed = bytesPerSecond >= 1
+                ? String(format: "%.2f MB/s", bytesPerSecond / 1_048_576)
+                : "–"
+            let eta = secondsRemaining.map(PlaybackTime.length) ?? "–"
+            log.debug("download[\(videoID, privacy: .public)] \(phase, privacy: .public) progress: \(String(format: "%.1f", progress * 100), privacy: .public)% (\(downloaded / 1_024, privacy: .public)/\(total / 1_024, privacy: .public) KiB) speed=\(speed, privacy: .public) eta=\(eta, privacy: .public)")
             // `@Observable` fires on every assignment, even an unchanged value.
             if phaseByVideoID[videoID] != phase {
                 phaseByVideoID[videoID] = phase
@@ -411,7 +415,7 @@ final class DownloadManager {
         log.info("youtube-kit-download[\(video.id, privacy: .public)] fetching stream info")
         publish(snapshot: DownloadTaskSnapshot(
             id: snapshotID, videoID: video.id, title: video.title,
-            state: .downloading(progress: 0), createdAt: .now
+            state: .preparing, createdAt: .now
         ))
         phaseByVideoID[video.id] = "stream"
 
@@ -511,19 +515,25 @@ final class DownloadManager {
         snapshotID: String,
         title: String,
         client: DownloadClientIdentity? = nil,
-        sourceLabel: String = "fallback"
+        sourceLabel: String = "fallback",
+        progressBase: Int64 = 0,
+        progressTotal: Int64? = nil
     ) async throws {
-        let reportProgress: @Sendable (Int64, Int64) -> Void = { [weak self] written, total in
+        let reportProgress: @Sendable (DownloadTransferProgress) -> Void = { [weak self] transfer in
             Task { @MainActor [weak self] in
                 guard let self,
-                      let snapshot = self.taskRegistry.snapshot(for: snapshotID),
-                      case .downloading = snapshot.state else { return }
+                      let snapshot = self.taskRegistry.snapshot(for: snapshotID) else { return }
+                // The first bytes move the row from preparing to downloading.
+                switch snapshot.state {
+                case .preparing, .downloading: break
+                case .queued, .paused, .completed, .failed: return
+                }
                 self.handleProgress(
                     status: "downloading",
-                    downloaded: Int(clamping: written),
-                    total: Int(clamping: total),
-                    speed: 0,
-                    eta: 0,
+                    downloaded: Int(clamping: progressBase + transfer.delivered),
+                    total: Int(clamping: progressTotal ?? transfer.total),
+                    bytesPerSecond: transfer.bytesPerSecond,
+                    secondsRemaining: transfer.secondsRemaining,
                     phase: self.phaseByVideoID[videoID] ?? "stream",
                     snapshotID: snapshotID,
                     videoID: videoID,
@@ -598,18 +608,26 @@ final class DownloadManager {
                 try? FileManager.default.removeItem(at: temporaryVideo)
                 try? FileManager.default.removeItem(at: temporaryAudio)
             }
+            // Both lengths are known before either transfer starts, so the bar follows the bytes
+            // of both tracks instead of restating at the audio.
+            let videoBytes = declaredBytes(of: source.url)
+            let audioBytes = declaredBytes(of: audioURL)
+            let transferBytes: Int64? = if let videoBytes, let audioBytes { videoBytes + audioBytes } else { nil }
             phaseByVideoID[video.id] = "video"
             try await downloadStream(
                 from: source.url, to: temporaryVideo, videoID: video.id,
                 snapshotID: snapshotID, title: video.title,
-                sourceLabel: "native-video"
+                sourceLabel: "native-video",
+                progressTotal: transferBytes
             )
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "audio"
             try await downloadStream(
                 from: audioURL, to: temporaryAudio, videoID: video.id,
                 snapshotID: snapshotID, title: video.title,
-                sourceLabel: "native-audio"
+                sourceLabel: "native-audio",
+                progressBase: videoBytes ?? 0,
+                progressTotal: transferBytes
             )
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
@@ -631,7 +649,8 @@ final class DownloadManager {
                 videoID: video.id,
                 snapshotID: snapshotID,
                 title: video.title,
-                sourceLabel: "native-audio"
+                sourceLabel: "native-audio",
+                progressTotal: declaredBytes(of: source.url)
             )
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
@@ -649,7 +668,8 @@ final class DownloadManager {
             try await downloadStream(
                 from: source.url, to: destination, videoID: video.id,
                 snapshotID: snapshotID, title: video.title,
-                sourceLabel: "native-video"
+                sourceLabel: "native-video",
+                progressTotal: declaredBytes(of: source.url)
             )
             return
         }
@@ -665,6 +685,12 @@ final class DownloadManager {
     }
 
     private static let downloadsDirectory = AppDirectories.documents
+
+    /// Signed stream URLs carry their size as `clen`, so a transfer's length is known beforehand.
+    private func declaredBytes(of url: URL) -> Int64? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "clen" }?.value.flatMap(Int64.init)
+    }
 
     // MARK: - Snapshots
 

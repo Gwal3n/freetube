@@ -59,7 +59,7 @@ struct DownloadsScreen: View {
             guard !playlistMemberIDs.contains(snapshot.videoID) else { return false }
             guard matchesSearch(snapshot.title, snapshot.videoID) else { return false }
             switch snapshot.state {
-            case .queued, .downloading, .paused, .failed: return true
+            case .queued, .preparing, .downloading, .paused, .failed: return true
             case .completed: return false
             }
         }

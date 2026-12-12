@@ -31,7 +31,7 @@ final class DownloadTaskRegistry {
         tasks.values.compactMap { snapshot in
             guard snapshot.videoID == videoID else { return nil }
             switch snapshot.state {
-            case .queued, .downloading, .paused: return snapshot.id
+            case .queued, .preparing, .downloading, .paused: return snapshot.id
             case .completed, .failed: return nil
             }
         }

@@ -42,18 +42,21 @@ struct DownloadTransferRow: View {
     @ViewBuilder
     private var progress: some View {
         switch snapshot.state {
+        case .preparing:
+            statusText("Preparing…")
         case .queued:
             statusText("Queued")
         case .downloading(let value):
+            let percent = max(1, Int((value * 100).rounded()))
             VStack(alignment: .leading, spacing: 2) {
                 ProgressView(value: value)
-                Text("\(Int(value * 100))%")
+                Text("\(percent)%")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Downloading")
-            .accessibilityValue("\(Int(value * 100)) percent")
+            .accessibilityValue("\(percent) percent")
         case .paused:
             statusText("Paused")
         case .completed:

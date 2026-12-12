@@ -47,7 +47,7 @@ final class PlayerActionsModel {
         if downloads.activeTasks.contains(where: { snapshot in
             guard snapshot.videoID == videoID else { return false }
             switch snapshot.state {
-            case .queued, .downloading, .paused: return true
+            case .queued, .preparing, .downloading, .paused: return true
             case .completed, .failed: return false
             }
         }) {
