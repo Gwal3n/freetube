@@ -590,7 +590,7 @@ and a rejected strategy is excluded before requesting the next candidate.
 
 ```swift
 @Model class WatchHistoryEntry       { videoID (unique), title, channelName, thumbnailURL, watchedAt, lastPosition }
-@Model class SearchHistoryEntry      { key (unique, folded query), query, searchedAt }
+@Model class SearchHistoryEntry      { query (unique), searchedAt; key (folded, computed) }
 @Model class FavoriteVideo           { videoID, title, channelName, thumbnailURL, savedAt }
 @Model class FavoritePlaylist        { playlistID, title, thumbnailURL, savedAt }
 @Model class LocalPlaylistRecord     { playlistID (unique), title, descriptionText, sortPosition, createdAt }
