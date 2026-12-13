@@ -37,8 +37,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     @State private var floatingPinchActive = false
     @State private var floatingPinchSuppressesDrag = false
     @State private var floatingPinchStartWidth: CGFloat?
-    @State private var floatingPinchScale: CGFloat = 1
-    @State private var floatingPinchAnchor: UnitPoint = .center
     @State private var floatingPinchGeneration = 0
     @State private var floatingActionsSuppressed = false
     @State private var floatingChromeHiddenForExpansion = false
@@ -103,29 +101,16 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 y: floatingBase.y + (floatingIsStashed ? floatingStashDragY
                     : floatingDragTranslation.height) + floatingDismissTranslation.height
             )
-            // Pinch still transforms the video surface directly for one-to-one tracking. Lay
-            // out its SwiftUI controls at the same *visual* bounds instead of scaling their
-            // glyphs and hit targets, which made them grow then snap back on release.
-            let floatingChromeSize = CGSize(
-                width: floatingSize.width * floatingPinchScale,
-                height: floatingSize.height * floatingPinchScale
-            )
-            let floatingChromePosition = CGPoint(
-                x: floatingPosition.x
-                    + (0.5 - floatingPinchAnchor.x) * (floatingChromeSize.width - floatingSize.width),
-                y: floatingPosition.y
-                    + (0.5 - floatingPinchAnchor.y) * (floatingChromeSize.height - floatingSize.height)
-            )
             let containerOrigin = proxy.frame(in: .global).origin
             let floatingUnderlay = FloatingPlayerUnderlayLayout(
                 frameInGlobal: CGRect(
-                    x: containerOrigin.x + floatingChromePosition.x - floatingChromeSize.width / 2,
-                    y: containerOrigin.y + floatingChromePosition.y - floatingChromeSize.height / 2,
-                    width: floatingChromeSize.width,
-                    height: floatingChromeSize.height
+                    x: containerOrigin.x + floatingPosition.x - floatingSize.width / 2,
+                    y: containerOrigin.y + floatingPosition.y - floatingSize.height / 2,
+                    width: floatingSize.width,
+                    height: floatingSize.height
                 ),
                 tabBarTopInGlobal: containerOrigin.y + tabBarTop,
-                cornerRadius: FloatingMiniPlayerChrome.cornerRadius * floatingPinchScale,
+                cornerRadius: FloatingMiniPlayerChrome.cornerRadius,
                 opacity: floatingIsDismissing && floatingShouldFade ? 0 : 1,
                 isVisible: player.miniPlayerVisible && !player.fullScreenPresented
                     && !floatingIsStashed && !floatingChromeHiddenForExpansion
@@ -205,18 +190,14 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                             y: floatingIsStashed ? 0
                                 : 5 * (player.fullScreenPresented ? transition : 1)
                         )
-                        // Transform the mounted video instead of asking AVPlayerViewController
-                        // to relayout on every pinch sample. The source frame is committed once
-                        // the fingers lift, so the image tracks the gesture without lag.
-                        .scaleEffect(floatingPinchScale, anchor: floatingPinchAnchor)
-                        // Position the hosting view itself, not just its SwiftUI drawing. The
-                        // AVPlayerViewController inside can commit a frame ahead of an `.offset`
-                        // animation, exposing video at the destination while the chrome moves.
-                        .position(presentedPosition)
                         .modifier(FloatingTabBarOcclusion(
                             tabBarTop: tabBarTop,
                             isEnabled: !player.fullScreenPresented && !isLaunchingFromThumbnail
                         ))
+                        // Position the hosting view itself, not just its SwiftUI drawing. The
+                        // AVPlayerViewController inside can commit a frame ahead of an `.offset`
+                        // animation, exposing video at the destination while the chrome moves.
+                        .position(presentedPosition)
                         .opacity(floatingIsDismissing && floatingShouldFade ? 0 : 1)
                         .zIndex(2)
                         // The UIKit-backed player stays mounted as its host moves between the
@@ -233,27 +214,21 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                         onExpand: expandPlayer,
                         onDismiss: dismissFloatingPlayer
                     )
-                        .frame(width: floatingChromeSize.width, height: floatingChromeSize.height)
+                        .frame(width: floatingSize.width, height: floatingSize.height)
                         .modifier(FloatingTabBarOcclusion(
                             tabBarTop: tabBarTop,
                             isEnabled: true
                         ))
                         .contentShape(FloatingAboveTabBarHitRegion(
-                            visibleHeight: tabBarTop - floatingChromePosition.y
-                                + floatingChromeSize.height / 2
+                            visibleHeight: tabBarTop - floatingPosition.y
+                                + floatingSize.height / 2
                         ))
-                        .position(floatingChromePosition)
+                        .position(floatingPosition)
                         .opacity(floatingChromeHiddenForExpansion || player.fullScreenPresented || isLaunchingFromThumbnail
                             || (floatingIsDismissing && floatingShouldFade) ? 0 : 1)
                         .zIndex(3)
                         .simultaneousGesture(floatingGesture(in: proxy.size, window: floatingSize, base: floatingBase))
-                        .simultaneousGesture(floatingPinchGesture(
-                            in: floatingWidthRange,
-                            viewport: proxy.size,
-                            topInset: systemInsets.top,
-                            bottomInset: miniBottomPadding,
-                            base: floatingBase
-                        ))
+                        .simultaneousGesture(floatingPinchGesture(in: floatingWidthRange))
                         .allowsHitTesting(!floatingChromeHiddenForExpansion
                             && !player.fullScreenPresented && !isLaunchingFromThumbnail
                             && !floatingIsDismissing && !floatingIsStashed)
@@ -349,7 +324,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 floatingPinchActive = false
                 floatingPinchSuppressesDrag = false
                 floatingPinchStartWidth = nil
-                floatingPinchScale = 1
             } else {
                 player.finishLaunchPresentation()
                 captionPresentationReady = true
@@ -375,7 +349,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 floatingPinchActive = false
                 floatingPinchSuppressesDrag = false
                 floatingPinchStartWidth = nil
-                floatingPinchScale = 1
                 floatingActionsSuppressed = false
                 floatingChromeHiddenForExpansion = false
                 Task { @MainActor in
@@ -719,14 +692,8 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             }
     }
 
-    private func floatingPinchGesture(
-        in widthRange: ClosedRange<CGFloat>,
-        viewport: CGSize,
-        topInset: CGFloat,
-        bottomInset: CGFloat,
-        base: CGPoint
-    ) -> some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.005)
+    private func floatingPinchGesture(in widthRange: ClosedRange<CGFloat>) -> some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0)
             .onChanged { value in
                 guard !player.fullScreenPresented, !floatingIsDismissing,
                       !floatingIsStashed else { return }
@@ -740,74 +707,25 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     floatingPinchSuppressesDrag = true
                     floatingActionsSuppressed = true
                     floatingGestureActive = false
-                    floatingPinchAnchor = value.startAnchor
                 }
                 guard let startWidth = floatingPinchStartWidth else { return }
                 let width = min(widthRange.upperBound,
                     max(widthRange.lowerBound, startWidth * value.magnification))
                 withTransaction(Transaction(animation: nil)) {
-                    floatingPinchScale = width / startWidth
+                    player.resizeFloatingMiniPlayer(to: width, persist: false)
                 }
             }
             .onEnded { value in
                 guard let startWidth = floatingPinchStartWidth else { return }
                 let width = min(widthRange.upperBound,
                     max(widthRange.lowerBound, startWidth * value.magnification))
-                let maximumHeight = floatingMaximumHeight(
-                    in: viewport, topInset: topInset, bottomInset: bottomInset
-                )
-                let startWindow = PlayerViewportLayout.floatingWindowSize(
-                    baseWidth: startWidth,
-                    presentationSize: player.videoPresentationSize,
-                    maximumHeight: maximumHeight
-                )
-                let window = PlayerViewportLayout.floatingWindowSize(
-                    baseWidth: width,
-                    presentationSize: player.videoPresentationSize,
-                    maximumHeight: maximumHeight
-                )
-                let visualCenter = CGPoint(
-                    x: base.x + floatingDragTranslation.width
-                        + (0.5 - floatingPinchAnchor.x) * (window.width - startWindow.width),
-                    y: base.y + floatingDragTranslation.height
-                        + (0.5 - floatingPinchAnchor.y) * (window.height - startWindow.height)
-                )
-                let cornerBase = floatingCorner.center(
-                    in: viewport, window: window,
-                    topInset: topInset, bottomInset: bottomInset
-                )
-                let yBounds = floatingYBounds(
-                    in: viewport, window: window,
-                    topInset: topInset, bottomInset: bottomInset
-                )
-                let newBase = CGPoint(
-                    x: cornerBase.x,
-                    y: min(yBounds.upperBound, max(yBounds.lowerBound,
-                        floatingRestingY ?? cornerBase.y))
-                )
-                // Replace the temporary transform with the real frame at the same visual
-                // center, then let the window settle back within its resting bounds.
                 withTransaction(Transaction(animation: nil)) {
                     player.resizeFloatingMiniPlayer(to: width)
-                    floatingPinchScale = 1
-                    floatingDragTranslation = CGSize(
-                        width: visualCenter.x - newBase.x,
-                        height: visualCenter.y - newBase.y
-                    )
                 }
-                saveFloatingPlacement(corner: floatingCorner, y: floatingRestingY, in: yBounds)
                 floatingPinchStartWidth = nil
                 floatingPinchActive = false
                 let generation = floatingPinchGeneration
                 Task { @MainActor in
-                    // Give the no-animation frame handoff one display tick before settling.
-                    // Coalescing the two writes would make the video jump at pinch release.
-                    try? await Task.sleep(for: .milliseconds(16))
-                    guard generation == floatingPinchGeneration,
-                          !floatingPinchActive, !player.fullScreenPresented else { return }
-                    withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.34, dampingFraction: 0.84)) {
-                        floatingDragTranslation = .zero
-                    }
                     try? await Task.sleep(for: .milliseconds(180))
                     guard generation == floatingPinchGeneration,
                           !floatingPinchActive else { return }
@@ -852,7 +770,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             floatingPinchActive = false
             floatingPinchSuppressesDrag = false
             floatingPinchStartWidth = nil
-            floatingPinchScale = 1
             floatingActionsSuppressed = false
             player.fullScreenPresented = true
         } completion: {
@@ -992,7 +909,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
         floatingPinchActive = false
         floatingPinchSuppressesDrag = false
         floatingPinchStartWidth = nil
-        floatingPinchScale = 1
         floatingActionsSuppressed = false
     }
 }

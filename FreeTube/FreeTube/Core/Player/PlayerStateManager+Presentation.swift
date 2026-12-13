@@ -56,10 +56,10 @@ extension PlayerStateManager {
         completion.action()
     }
 
-    func resizeFloatingMiniPlayer(to width: CGFloat) {
+    func resizeFloatingMiniPlayer(to width: CGFloat, persist: Bool = true) {
         guard width.isFinite else { return }
         floatingMiniPlayerWidth = width
-        if preferences.rememberFloatingPlayerPlacement {
+        if persist, preferences.rememberFloatingPlayerPlacement {
             preferences.savedFloatingPlayerWidth = Double(width)
         }
     }
