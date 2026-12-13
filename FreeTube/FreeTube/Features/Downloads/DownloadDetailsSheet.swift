@@ -104,19 +104,7 @@ struct DownloadDetailsSheet: View {
                     }
                     sizeRow
                     if !isCompleted {
-                        Picker("Folder", selection: $selectedFolder) {
-                            Text("None").tag(String?.none)
-                            ForEach(folderStore.allFolders, id: \.self) { folder in
-                                Text(verbatim: folder)
-                                    .tag(String?.some(folder))
-                            }
-                        }
-                        .disabled(isTransferring)
-                        Button("New Folder…") {
-                            newFolderName = ""
-                            showsNewFolderPrompt = true
-                        }
-                        .disabled(isTransferring)
+                        folderMenu
                     }
                 } header: {
                     Text("Options")
@@ -186,6 +174,59 @@ struct DownloadDetailsSheet: View {
         }
         .accessibilityLabel("Size")
         .animation(reduceMotion ? nil : .default, value: model.estimatedBytes[effectiveQuality])
+    }
+
+    /// Folder selector. A menu rather than a Picker so "New Folder…" sits inside it, under a
+    /// divider, instead of taking a row of its own.
+    private var folderMenu: some View {
+        Menu {
+            Button {
+                selectedFolder = nil
+            } label: {
+                folderOption(String(localized: "None"), isSelected: selectedFolder == nil)
+            }
+            ForEach(folderStore.allFolders, id: \.self) { folder in
+                Button {
+                    selectedFolder = folder
+                } label: {
+                    folderOption(folder, isSelected: selectedFolder == folder)
+                }
+            }
+            Divider()
+            Button {
+                newFolderName = ""
+                showsNewFolderPrompt = true
+            } label: {
+                Label("New Folder…", systemImage: "folder.badge.plus")
+            }
+        } label: {
+            HStack {
+                Text("Folder")
+                    .foregroundStyle(.primary)
+                Spacer()
+                if let selectedFolder {
+                    Text(verbatim: selectedFolder)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("None")
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .tint(.primary)
+        .disabled(isTransferring)
+    }
+
+    @ViewBuilder
+    private func folderOption(_ name: String, isSelected: Bool) -> some View {
+        if isSelected {
+            Label(name, systemImage: "checkmark")
+        } else {
+            Text(name)
+        }
     }
 
     private func qualityLabel(_ quality: VideoQuality) -> some View {
