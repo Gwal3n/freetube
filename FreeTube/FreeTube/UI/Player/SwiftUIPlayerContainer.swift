@@ -209,14 +209,14 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                         // to relayout on every pinch sample. The source frame is committed once
                         // the fingers lift, so the image tracks the gesture without lag.
                         .scaleEffect(floatingPinchScale, anchor: floatingPinchAnchor)
-                        .modifier(FloatingTabBarOcclusion(
-                            tabBarTop: tabBarTop,
-                            isEnabled: !player.fullScreenPresented && !isLaunchingFromThumbnail
-                        ))
                         // Position the hosting view itself, not just its SwiftUI drawing. The
                         // AVPlayerViewController inside can commit a frame ahead of an `.offset`
                         // animation, exposing video at the destination while the chrome moves.
                         .position(presentedPosition)
+                        .modifier(FloatingTabBarOcclusion(
+                            tabBarTop: tabBarTop,
+                            isEnabled: !player.fullScreenPresented && !isLaunchingFromThumbnail
+                        ))
                         .opacity(floatingIsDismissing && floatingShouldFade ? 0 : 1)
                         .zIndex(2)
                         // The UIKit-backed player stays mounted as its host moves between the
