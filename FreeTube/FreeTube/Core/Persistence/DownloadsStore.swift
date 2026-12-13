@@ -116,6 +116,27 @@ final class DownloadsStore {
         return Self.readMetadata(at: fileURL)
     }
 
+    /// Folder names in use, case-insensitively sorted. A folder exists while a download uses it.
+    var folders: [String] {
+        Set(entries.compactMap { $0.folder })
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Files a download into `folder`, or back to the top level with `nil`. Rewrites only that
+    /// file's metadata and posts `didChange` so every list reloads.
+    func move(at fileURL: URL, to folder: String?) {
+        guard var metadata = Self.readMetadata(at: fileURL) else { return }
+        metadata.folder = folder
+        do {
+            let blob = try PropertyListEncoder().encode(metadata)
+            try FileXattr.write(blob, key: Self.metadataXattrKey, at: fileURL)
+            log.info("moved \(fileURL.lastPathComponent, privacy: .public) to folder \(folder ?? "none", privacy: .public)")
+        } catch {
+            log.error("move failed for \(fileURL.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
+    }
+
     // MARK: - Write
 
     /// Writes metadata xattr off-main (thumbnail compress + duration probe), then posts `didChange`.
@@ -274,7 +295,8 @@ final class DownloadsStore {
                 downloadedAt: metadata.downloadedAt,
                 originalURL: nil,
                 thumbnailData: metadata.thumbnailData,
-                duration: metadata.duration
+                duration: metadata.duration,
+                folder: metadata.folder
             )
             do {
                 let blob = try PropertyListEncoder().encode(cleaned)
@@ -300,6 +322,7 @@ struct DownloadEntry: Identifiable, Sendable {
 
     var id: String { fileURL.path }
     var videoID: String { metadata?.videoID ?? fileURL.deletingPathExtension().lastPathComponent }
+    var folder: String? { metadata?.folder }
 
     /// Date used for the newest-first sort. Prefer metadata when available (matches the
     /// previous SwiftData behavior), fall back to file modification time for orphans.

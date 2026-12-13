@@ -21,6 +21,8 @@ nonisolated struct SavedItem: Identifiable {
     /// Set to the original pasted URL for legacy Link downloads — drives
     /// the branch between `loadLocalFile` (URL items) and the YouTube resolver.
     let originalURL: String?
+    /// Folder this download is filed in, or nil when it sits at the top level.
+    let folder: String?
 
     /// Convenience flag: true when this row came from the former Link downloader. Drives tap and
     /// menu behavior in `DownloadsScreen` so we don't accidentally route an Instagram
@@ -43,6 +45,7 @@ nonisolated struct SavedItem: Identifiable {
             self.modifiedAt = m.downloadedAt
             self.thumbnailData = m.thumbnailData
             self.originalURL = m.originalURL
+            self.folder = m.folder
         } else {
             // Orphan: file with no metadata xattr. Surface with filename as title so the
             // user can still identify and play it.
@@ -53,6 +56,7 @@ nonisolated struct SavedItem: Identifiable {
             self.modifiedAt = entry.modifiedAt
             self.thumbnailData = nil
             self.originalURL = nil
+            self.folder = nil
         }
     }
 }

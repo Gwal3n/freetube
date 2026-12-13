@@ -32,6 +32,10 @@ struct DownloadsScreen: View {
     /// The file sheet a row asked for: "Open in…" or "Save to Files".
     @State private var activeDownloadSheet: DownloadSheet?
     @State private var showsPhotosSavedNotice = false
+    /// Folder the list is showing, or nil at the top level.
+    @State private var selectedFolder: String?
+    /// Download the folder picker is open for, or nil while it is closed.
+    @State private var moveItem: SavedItem?
 
     /// What the user can sort by. `duration` reads each file's AVAsset at row-build time —
     /// inexpensive because we already cached it once per launch.
@@ -74,8 +78,30 @@ struct DownloadsScreen: View {
                 !playlistMemberIDs.contains(entry.videoID)
             }
             .map(SavedItem.init(from:))
+            .filter { $0.folder == selectedFolder }
             .filter { !blocklist.blocks(title: $0.title, channelID: nil, channelName: $0.channelName) }
             .filter { matchesSearch($0.title, $0.channelName, $0.videoID) })
+    }
+
+    /// Folder names in use. Hidden inside a folder and while searching, so each list stays flat.
+    private var visibleFolders: [String] {
+        guard !isSearching, selectedFolder == nil else { return [] }
+        return store.folders
+    }
+
+    private func folderCount(_ folder: String) -> Int {
+        store.entries.filter { $0.folder == folder }.count
+    }
+
+    /// Downloads in the current scope, before the blocklist and the search narrow them.
+    private var scopedCount: Int {
+        store.entries.filter { $0.folder == selectedFolder }.count
+    }
+
+    /// Nothing at all to show: no files, transfers or downloaded playlists, and not searching.
+    private var showsNoDownloads: Bool {
+        !isSearching && !isSelecting && totalCount == 0 && scopedCount == 0
+            && inProgress.isEmpty && visiblePlaylists.isEmpty
     }
 
     private var visiblePlaylists: [PlaylistDownloadManifest] {
@@ -121,21 +147,29 @@ struct DownloadsScreen: View {
 
     private var downloadsRoot: some View {
             List(selection: $selectedIDs) {
-                if totalCount > 0 {
-                    Section {
-                        HStack {
-                            Label("Downloaded media", systemImage: "internaldrive")
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file))
-                                .foregroundStyle(.primary)
+                if !visibleFolders.isEmpty {
+                    Section("Folders") {
+                        ForEach(visibleFolders, id: \.self) { folder in
+                            Button {
+                                withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
+                                    selectedFolder = folder
+                                }
+                            } label: {
+                                HStack {
+                                    Label(folder, systemImage: "folder")
+                                    Spacer()
+                                    Text(verbatim: "\(folderCount(folder))")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSelecting)
                         }
-                        .font(.subheadline)
-                        .accessibilityElement(children: .combine)
                     }
                 }
 
-                if !inProgress.isEmpty {
+                if !inProgress.isEmpty && selectedFolder == nil {
                     Section {
                         ForEach(inProgress) { snapshot in
                             transferRow(snapshot)
@@ -158,7 +192,7 @@ struct DownloadsScreen: View {
                     }
                 }
 
-                if !visiblePlaylists.isEmpty {
+                if !visiblePlaylists.isEmpty && selectedFolder == nil {
                     Section("Playlists") {
                         let downloadedIDs = downloadedVideoIDs
                         ForEach(visiblePlaylists) { manifest in
@@ -210,10 +244,10 @@ struct DownloadsScreen: View {
                     }
                 }
 
-                if !savedItems.isEmpty || (!isSearching && playlistDownloads.manifests.isEmpty && inProgress.isEmpty) {
+                if !savedItems.isEmpty || !isSearching {
                     Section {
                         if savedItems.isEmpty && !isSearching {
-                            if totalCount > 0 {
+                            if scopedCount > 0 {
                                 ContentUnavailableView(
                                     "Downloads Hidden",
                                     systemImage: "hand.raised"
@@ -243,8 +277,29 @@ struct DownloadsScreen: View {
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
                 }
+
+                if totalCount > 0 && selectedFolder == nil {
+                    Section {
+                        HStack {
+                            Label("Downloaded media", systemImage: "internaldrive")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file))
+                                .foregroundStyle(.primary)
+                        }
+                        .font(.subheadline)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
             }
             .listStyle(.plain)
+            .overlay {
+                if showsNoDownloads {
+                    ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(MediaStyle.pageBackground)
+                }
+            }
             .searchable(text: $searchText, prompt: "Search downloads")
             .onChange(of: searchText) { _, _ in
                 selectedIDs.removeAll()
@@ -254,8 +309,20 @@ struct DownloadsScreen: View {
             .background(MediaStyle.pageBackground)
             .navigationTitle(isSelecting
                              ? String(localized: "\(selectedIDs.count) selected")
-                             : String(localized: "Downloads"))
+                             : (selectedFolder ?? String(localized: "Downloads")))
             .toolbar {
+                if selectedFolder != nil && !isSelecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
+                                selectedFolder = nil
+                            }
+                        } label: {
+                            Image(systemName: "chevron.backward")
+                        }
+                        .accessibilityLabel("All Downloads")
+                    }
+                }
                 if !savedItems.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(isSelecting ? "Done" : "Select") {
@@ -347,6 +414,15 @@ struct DownloadsScreen: View {
                     DownloadedFileExportPicker(fileURL: url) { activeDownloadSheet = nil }
                 }
             }
+            .sheet(item: $moveItem) { item in
+                DownloadFolderPickerSheet(
+                    item: item,
+                    folders: store.folders
+                ) { folder in
+                    store.move(at: item.fileURL, to: folder)
+                    moveItem = nil
+                }
+            }
             .onChange(of: navigationRouter.downloads?.id, initial: true) { _, _ in
                 guard !isEmbedded, let request = navigationRouter.downloads else { return }
                 navigationRouter.downloads = nil
@@ -362,7 +438,15 @@ struct DownloadsScreen: View {
     private var savedHeader: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Saved on device").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                if let selectedFolder {
+                    Text(verbatim: selectedFolder)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("Saved on device")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
                 if !savedItems.isEmpty {
                     Text(verbatim: "\(savedItems.count) \(savedItems.count == 1 ? "video" : "videos")")
                         .font(.caption)
@@ -488,6 +572,12 @@ struct DownloadsScreen: View {
             } label: {
                 Label("Show in Finder", systemImage: "folder")
             }
+        }
+        Divider()
+        Button {
+            moveItem = item
+        } label: {
+            Label("Move to Folder", systemImage: "folder.badge.plus")
         }
         Divider()
         Button(role: .destructive) {
