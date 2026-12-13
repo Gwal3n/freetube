@@ -140,8 +140,7 @@ struct LocalPlaylistsScreen: View {
         if hasLoaded && playlists.isEmpty {
             ContentUnavailableView(
                 "No playlists",
-                systemImage: "music.note.list",
-                description: Text("Create a playlist here or import playlists from Settings.")
+                systemImage: "music.note.list"
             )
         } else if hasLoaded && personalPlaylists.isEmpty && savedPlaylists.isEmpty
                     && !searchQuery.isEmpty

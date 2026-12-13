@@ -42,8 +42,7 @@ struct SubscriptionGroupMembersScreen: View {
                 if members.isEmpty {
                     ContentUnavailableView(
                         "No channels in this group",
-                        systemImage: "person.2.slash",
-                        description: Text("Add channels from your subscriptions.")
+                        systemImage: "person.2.slash"
                     )
                 } else {
                     ForEach(members) { channel in

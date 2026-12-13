@@ -56,8 +56,6 @@ struct SearchContent: View {
             } else if model.didSearchFail {
                 ContentUnavailableView {
                     Label("Unable to Search", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text("Check your connection and try again.")
                 } actions: {
                     Button("Try Again") {
                         onRunSearch(model.submittedQuery ?? model.query)
@@ -70,8 +68,7 @@ struct SearchContent: View {
             } else {
                 ContentUnavailableView(
                     "Search YouTube",
-                    systemImage: "magnifyingglass",
-                    description: Text("Find videos, channels, and playlists.")
+                    systemImage: "magnifyingglass"
                 )
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -105,8 +102,6 @@ struct SearchContent: View {
         if results.items.isEmpty {
             ContentUnavailableView {
                 Label("No Results", systemImage: "magnifyingglass")
-            } description: {
-                Text("No results were found for “\(model.submittedQuery ?? model.query)”.")
             } actions: {
                 if model.videoFilters.isActive {
                     Button("Reset Filters") {
@@ -118,8 +113,7 @@ struct SearchContent: View {
         } else if unblockedItems.isEmpty && results.continuationToken == nil {
             ContentUnavailableView(
                 "No Unblocked Results",
-                systemImage: "hand.raised",
-                description: Text("All loaded results match your blocked content rules.")
+                systemImage: "hand.raised"
             )
         } else {
             List {

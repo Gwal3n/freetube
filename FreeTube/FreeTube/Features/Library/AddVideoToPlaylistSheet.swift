@@ -77,8 +77,6 @@ struct AddVideoToPlaylistSheet: View {
                 } else if model.searchFailed {
                     ContentUnavailableView {
                         Label("Search Unavailable", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text("Please try again.")
                     } actions: {
                         Button("Retry") { Task { await model.search() } }
                     }
@@ -86,8 +84,7 @@ struct AddVideoToPlaylistSheet: View {
                 } else if model.searchedQuery == nil {
                     ContentUnavailableView(
                         "Find a Video",
-                        systemImage: "magnifyingglass",
-                        description: Text("Search by title or channel, or paste a YouTube link or video ID.")
+                        systemImage: "magnifyingglass"
                     )
                     .listRowBackground(Color.clear)
                 } else if model.videos.isEmpty {

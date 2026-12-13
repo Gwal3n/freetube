@@ -20,8 +20,7 @@ struct SponsorBlockColorsSettingsScreen: View {
             if visibleCategories.isEmpty {
                 ContentUnavailableView(
                     "No colored categories enabled",
-                    systemImage: "paintpalette",
-                    description: Text("Enable a SponsorBlock category to customize its color.")
+                    systemImage: "paintpalette"
                 )
             } else {
                 ForEach(visibleCategories) { category in

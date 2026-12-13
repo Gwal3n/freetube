@@ -155,8 +155,7 @@ struct LiveChatPanel: View {
                     if model.chatUnavailable {
                         ContentUnavailableView(
                             "Live chat unavailable",
-                            systemImage: "bubble.left.and.bubble.right",
-                            description: Text("Chat isn’t available for this stream.")
+                            systemImage: "bubble.left.and.bubble.right"
                         )
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)
@@ -170,10 +169,7 @@ struct LiveChatPanel: View {
                     } else if model.messages.isEmpty {
                         ContentUnavailableView(
                             model.chatEnded ? "Live chat has ended" : "Waiting for messages",
-                            systemImage: "text.bubble",
-                            description: Text(model.chatEnded
-                                ? "This stream’s chat is no longer updating."
-                                : "New messages will appear here.")
+                            systemImage: "text.bubble"
                         )
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)

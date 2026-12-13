@@ -216,16 +216,14 @@ struct DownloadsScreen: View {
                             if totalCount > 0 {
                                 ContentUnavailableView(
                                     "Downloads Hidden",
-                                    systemImage: "hand.raised",
-                                    description: Text("Change blocked content in Settings to see saved files again.")
+                                    systemImage: "hand.raised"
                                 )
                                 .frame(maxWidth: .infinity)
                                 .listRowBackground(Color.clear)
                             } else {
                                 ContentUnavailableView(
                                     "No Downloads",
-                                    systemImage: "arrow.down.circle",
-                                    description: Text("Download a video from the player or a link to watch it offline.")
+                                    systemImage: "arrow.down.circle"
                                 )
                                 .frame(maxWidth: .infinity)
                                 .listRowBackground(Color.clear)

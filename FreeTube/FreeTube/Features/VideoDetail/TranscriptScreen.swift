@@ -26,8 +26,6 @@ struct TranscriptScreen: View {
                 } else if captionsModel.hasCueError {
                     ContentUnavailableView {
                         Label("Transcript unavailable", systemImage: "text.bubble")
-                    } description: {
-                        Text("The captions could not be loaded.")
                     } actions: {
                         Button("Retry") { captionsModel.retrySelectedTrack() }
                     }

@@ -106,20 +106,17 @@ struct LocalHistoryScreen: View {
                         }) {
                             ContentUnavailableView(
                                 "History Hidden",
-                                systemImage: "hand.raised",
-                                description: Text("Change blocked content in Settings to see these videos again.")
+                                systemImage: "hand.raised"
                             )
                         } else if mode == .continueWatching {
                             ContentUnavailableView(
                                 "Nothing to Resume",
-                                systemImage: "play.circle",
-                                description: Text("Partially watched videos will appear here.")
+                                systemImage: "play.circle"
                             )
                         } else {
                             ContentUnavailableView(
                                 "No History",
-                                systemImage: "clock.arrow.circlepath",
-                                description: Text("Videos you watch will appear here.")
+                                systemImage: "clock.arrow.circlepath"
                             )
                         }
                     }

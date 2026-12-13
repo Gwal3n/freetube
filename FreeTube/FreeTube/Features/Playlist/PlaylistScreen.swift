@@ -70,8 +70,6 @@ struct PlaylistScreen: View {
                 } else if model.errorState != nil {
                     ContentUnavailableView {
                         Label("Unable to Load Playlist", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text("Check your connection and try again.")
                     } actions: {
                         Button("Try Again") { Task { await model.load() } }
                             .buttonStyle(.bordered)
@@ -275,8 +273,7 @@ struct PlaylistScreen: View {
         if details.videos.isEmpty && !model.isLoadingMore && !model.canLoadMore && !isSearching {
             ContentUnavailableView(
                 "No Videos",
-                systemImage: "rectangle.stack",
-                description: Text("This playlist doesn’t contain any available videos.")
+                systemImage: "rectangle.stack"
             )
             .padding(.vertical, 24)
         } else {
@@ -290,8 +287,7 @@ struct PlaylistScreen: View {
                     } else if model.paginationFailed {
                         ContentUnavailableView(
                             "Search paused",
-                            systemImage: "wifi.exclamationmark",
-                            description: Text("Couldn't load more playlist videos. Try again below.")
+                            systemImage: "wifi.exclamationmark"
                         )
                         .padding(.vertical, 24)
                     } else {

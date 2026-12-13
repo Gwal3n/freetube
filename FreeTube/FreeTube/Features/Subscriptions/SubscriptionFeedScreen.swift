@@ -203,20 +203,16 @@ struct SubscriptionFeedScreen: View {
                 if model.hasLoaded && !model.hasSubscriptions && model.videos.isEmpty {
                     ContentUnavailableView(
                         "No subscriptions",
-                        systemImage: "rectangle.stack.person.crop",
-                        description: Text("Channels you subscribe to will appear here.")
+                        systemImage: "rectangle.stack.person.crop"
                     )
                 } else if model.hasLoaded && model.videos.isEmpty && model.didLastRefreshCompletelyFail {
                     ContentUnavailableView {
                         Label("Unable to Refresh", systemImage: "wifi.exclamationmark")
                     } description: {
-                        VStack(spacing: 6) {
-                            Text("Your subscriptions couldn’t be refreshed. Check your connection and try again.")
-                            Text(verbatim: model.failedChannels.map(\.name).joined(separator: ", "))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(3)
-                        }
+                        Text(verbatim: model.failedChannels.map(\.name).joined(separator: ", "))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
                     } actions: {
                         Button("Try Again") {
                             Task { await model.refresh() }
@@ -227,22 +223,18 @@ struct SubscriptionFeedScreen: View {
                     if model.selectedGroupID != nil {
                         ContentUnavailableView(
                             "No videos in this group",
-                            systemImage: "play.rectangle.on.rectangle",
-                            description: Text("Add subscribed channels to this group or pull down to refresh.")
+                            systemImage: "play.rectangle.on.rectangle"
                         )
                     } else {
                         ContentUnavailableView(
                             "Nothing new",
-                            systemImage: "play.rectangle.on.rectangle",
-                            description: Text("Pull down to refresh your subscriptions.")
+                            systemImage: "play.rectangle.on.rectangle"
                         )
                     }
                 } else if model.hasLoaded && !model.videos.isEmpty
                             && visibleVideos.isEmpty && !model.canLoadMore && !model.isRefreshing {
                     ContentUnavailableView {
                         Label("No matching videos", systemImage: "line.3.horizontal.decrease")
-                    } description: {
-                        Text("Try changing the Feed filters.")
                     } actions: {
                         Button("Reset Filters") {
                             feedFilter = FeedVideoFilter()

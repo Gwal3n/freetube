@@ -42,10 +42,6 @@ struct ChannelScreen: View {
                         model.initialLoadFailed ? "Unable to Load Channel" : "Channel Not Loaded",
                         systemImage: model.initialLoadFailed ? "wifi.exclamationmark" : "person.crop.circle"
                     )
-                } description: {
-                    Text(model.initialLoadFailed
-                         ? "The channel could not be loaded. Try again."
-                         : "Loading was interrupted. Try again.")
                 } actions: {
                     Button("Try Again") { Task { await model.load() } }
                         .buttonStyle(.bordered)

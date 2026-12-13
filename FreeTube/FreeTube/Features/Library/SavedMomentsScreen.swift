@@ -51,8 +51,7 @@ struct SavedMomentsScreen: View {
         if baseMoments.isEmpty {
             ContentUnavailableView(
                 "No saved moments",
-                systemImage: "bookmark",
-                description: Text("Save a moment from the player or transcript.")
+                systemImage: "bookmark"
             )
         } else if filteredMoments.isEmpty {
             ContentUnavailableView.search(text: searchText)

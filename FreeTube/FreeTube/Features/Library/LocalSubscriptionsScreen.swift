@@ -24,17 +24,13 @@ struct LocalSubscriptionsScreen: View {
             if store.subscriptions.isEmpty {
                 ContentUnavailableView(
                     "No subscriptions",
-                    systemImage: "person.2.slash",
-                    description: Text(
-                        "Subscribe from a channel page or import a YouTube subscriptions CSV in Settings."
-                    )
+                    systemImage: "person.2.slash"
                 )
             } else if visibleSubscriptions.isEmpty {
                 if searchText.isEmpty {
                     ContentUnavailableView(
                         "No Unblocked Subscriptions",
-                        systemImage: "hand.raised",
-                        description: Text("Change blocked channels in Settings to see them here again.")
+                        systemImage: "hand.raised"
                     )
                 } else {
                     ContentUnavailableView.search(text: searchText)

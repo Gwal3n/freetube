@@ -68,8 +68,7 @@ struct SettingsScreen: View {
                     if results.isEmpty {
                         ContentUnavailableView(
                             "No Settings Found",
-                            systemImage: "magnifyingglass",
-                            description: Text("Try a different search term.")
+                            systemImage: "magnifyingglass"
                         )
                         .listRowBackground(Color.clear)
                     } else {

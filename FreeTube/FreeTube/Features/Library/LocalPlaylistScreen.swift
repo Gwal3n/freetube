@@ -229,15 +229,13 @@ struct LocalPlaylistScreen: View {
                 let hasVisibleVideos = !visibleVideos(in: details).isEmpty
                 if !hasVisibleVideos && editingMode == nil && searchText.isEmpty && videoFilters.isActive {
                     ContentUnavailableView(
-                        "No matching videos", systemImage: "line.3.horizontal.decrease",
-                        description: Text("Try changing the playlist filters.")
+                        "No matching videos", systemImage: "line.3.horizontal.decrease"
                     )
                     .allowsHitTesting(false)
                 } else if !hasVisibleVideos && editingMode == nil && searchText.isEmpty {
                     ContentUnavailableView(
                         "Playlist Videos Hidden",
-                        systemImage: "hand.raised",
-                        description: Text("Change blocked content in Settings to see them again.")
+                        systemImage: "hand.raised"
                     )
                     .allowsHitTesting(false)
                 } else if !hasVisibleVideos && !searchText.isEmpty {

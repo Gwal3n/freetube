@@ -119,8 +119,7 @@ struct CommentsSection: View {
                 } else if model.commentsDisabled {
                     ContentUnavailableView(
                         "Comments disabled",
-                        systemImage: "text.bubble",
-                        description: Text("Comments are unavailable for this video.")
+                        systemImage: "text.bubble"
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
