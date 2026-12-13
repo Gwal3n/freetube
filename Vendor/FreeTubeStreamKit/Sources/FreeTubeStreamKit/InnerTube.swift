@@ -75,6 +75,7 @@ class InnerTube {
         ClientType.androidEmbed: Client(name: "ANDROID_EMBEDDED_PLAYER", version: "18.11.34", screen: "EMBED", apiKey: "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8", internalID: 3, userAgent: "com.google.android.youtube/18.11.34 (Linux; U; Android 11) gzip"),
         ClientType.tv: Client(name: "TVHTML5", version: "7.20250923.13.00", screen: nil, apiKey: "", internalID: 7, userAgent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)"),
         ClientType.tvEmbed: Client(name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER", version: "2.0", screen: "EMBED", apiKey: "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8", internalID: 85, userAgent: "Mozilla/5.0"),
+        ClientType.tvSamsung: Client(name: "TVHTML5", version: "5.20260707", screen: nil, apiKey: "", internalID: 7, userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1", deviceMake: "Samsung", deviceModel: "UKS9800", osName: "Tizen", osVersion: "2.4.0"),
         ClientType.ios: Client(name: "IOS", version: "21.26.4", screen: nil, apiKey: "", internalID: 5, userAgent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)", deviceMake: "Apple", deviceModel: "iPhone16,2", osName: "iPhone", osVersion: "18.3.2.22D82"),
         ClientType.iosMusic: Client(name: "IOS_MUSIC", version: "5.21", screen: nil, apiKey: "AIzaSyBAETezhkwP0ZWA02RsqT1zu78Fpt0bC_s", internalID: 26, userAgent: "com.google.ios.youtubemusic/5.21 (iPhone14,3; U; CPU iOS 15_6 like Mac OS X)", deviceModel: "iPhone14,3"),
         ClientType.mediaConnectFrontend: Client(name: "MEDIA_CONNECT_FRONTEND", version: "0.1", screen: nil, apiKey: "", internalID: 0, userAgent: nil),
@@ -82,7 +83,7 @@ class InnerTube {
     ]
 
     enum ClientType: String {
-        case web, webSafari, android, androidSdkless, androidMusic, androidVR, visionOS, webEmbed, webCreator, androidEmbed, tv, tvEmbed, ios, iosMusic, mediaConnectFrontend, mWeb
+        case web, webSafari, android, androidSdkless, androidMusic, androidVR, visionOS, webEmbed, webCreator, androidEmbed, tv, tvSamsung, tvEmbed, ios, iosMusic, mediaConnectFrontend, mWeb
     }
 
     private let apiKey: String
@@ -156,11 +157,15 @@ class InnerTube {
         let playabilityStatus: PlayabilityStatus?
         let streamingData: StreamingData?
         let videoDetails: VideoDetails?
+        let adSlots: [AdSlot]?
+        let adPlacements: [AdPlacement]?
         let storyboards: Storyboards?
         let captions: Captions?
+        /// YouTube counts the preroll waiting period from when it sent this response.
+        let receivedAt: Date
 
         private enum CodingKeys: String, CodingKey {
-            case playabilityStatus, streamingData, videoDetails, storyboards, captions
+            case playabilityStatus, streamingData, videoDetails, adSlots, adPlacements, storyboards, captions
         }
 
         init(from decoder: Decoder) throws {
@@ -168,10 +173,14 @@ class InnerTube {
             playabilityStatus = try values.decodeIfPresent(PlayabilityStatus.self, forKey: .playabilityStatus)
             streamingData = try values.decodeIfPresent(StreamingData.self, forKey: .streamingData)
             videoDetails = try values.decodeIfPresent(VideoDetails.self, forKey: .videoDetails)
+            // Ads only delay stream availability, so an unfamiliar ad format must never break extraction.
+            adSlots = try? values.decodeIfPresent([AdSlot].self, forKey: .adSlots)
+            adPlacements = try? values.decodeIfPresent([AdPlacement].self, forKey: .adPlacements)
             storyboards = try values.decodeIfPresent(Storyboards.self, forKey: .storyboards)
             // Captions are ancillary: an unfamiliar track shape must never make a playable
             // player response fail to decode.
             captions = try? values.decodeIfPresent(Captions.self, forKey: .captions)
+            receivedAt = Date()
         }
 
         struct PlayabilityStatus: Decodable {
@@ -273,6 +282,7 @@ class InnerTube {
             let audioSampleRate: String?
             let audioChannels: Int?
             let audioTrack: AudioTrack?
+            let drmFamilies: [String]?
             let signatureCipher: String? // not tested yet
             var s: String? // assigned from Extraction.applyDescrambler
             var sp: String? // signature parameter name from signatureCipher

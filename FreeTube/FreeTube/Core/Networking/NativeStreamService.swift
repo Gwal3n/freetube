@@ -284,6 +284,9 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             }
 
             if let selected {
+                // Wait out YouTube's preroll gating the same way playback does: a request before
+                // `availableAt` can fail with 403 for the lifetime of the returned URL.
+                try await selected.waitUntilAvailable()
                 // The active HLS item already supplied these fields. A high-rate source switch
                 // must not pay for extra metadata requests or reset captions/chapters.
                 let storyboard: VideoStoryboard? = progressiveOnly ? nil : await storyboard(from: youtube, videoID: videoID)
@@ -356,6 +359,8 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             log.notice("Native extractor returned no native MP4/M4A pair for \(videoID, privacy: .public)")
             throw YouTubeServiceError.streamExtractionFailed
         }
+        try await video.waitUntilAvailable()
+        try await audio.waitUntilAvailable()
         let storyboard: VideoStoryboard? = includeMetadata ? await storyboard(from: youtube, videoID: videoID) : nil
         let captionTracks: [VideoCaptionTrack] = includeMetadata ? await sourceCaptionTracks(from: youtube, videoID: videoID) : []
         let originalAudioLanguageCode: String? = includeMetadata ? (try? await youtube.originalAudioLanguageCode) : nil
