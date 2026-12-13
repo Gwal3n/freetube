@@ -35,7 +35,6 @@ struct SearchContent: View {
     @AppStorage("largeSubscriptionFeedThumbnails") private var largeVideoThumbnails = false
     @AppStorage("showFeedChannelAvatars") private var showChannelAvatars = true
     @State private var blocklist = VideoBlocklist.shared
-    @State private var showingClearSearchHistoryConfirmation = false
     @State private var visibleRecentChannelCount = Self.recentChannelPageSize
     @AppStorage(RecentHistoryLimits.searchKey) private var recentSearchLimit = RecentHistoryLimits.defaultSearchLimit
     /// Recent channels start with this many rows; More reveals the same number again.
@@ -408,7 +407,8 @@ struct SearchContent: View {
             let searches = Array(history.prefix(recentSearchLimit))
             if !searches.isEmpty {
                 historyHeading("Recent searches", clearLabel: "Clear recent searches") {
-                    showingClearSearchHistoryConfirmation = true
+                    for entry in history { modelContext.delete(entry) }
+                    try? modelContext.save()
                 }
                 ForEach(searches) { entry in
                     // Separate plain buttons: a default-styled List row fires every button in it,
@@ -469,18 +469,6 @@ struct SearchContent: View {
         }
         .listStyle(.plain)
         .scrollDismissesKeyboard(.immediately)
-        .confirmationDialog(
-            "Clear recent searches?",
-            isPresented: $showingClearSearchHistoryConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Clear Searches", role: .destructive) {
-                for entry in history { modelContext.delete(entry) }
-                try? modelContext.save()
-            }
-        } message: {
-            Text("This removes saved searches from this device.")
-        }
     }
 
     /// Active search hides the navigation title and toolbar, so the results begin with their own
