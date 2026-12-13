@@ -8,6 +8,7 @@ struct DownloadDetailsSheet: View {
     let onDownload: (VideoQuality) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("defaultDownloadQuality") private var defaultDownloadQualityRaw = VideoQuality.p360.rawValue
     @State private var model = DownloadOptionsViewModel()
     @State private var selectedQuality: VideoQuality = .auto
@@ -97,10 +98,9 @@ struct DownloadDetailsSheet: View {
                         }
                         .disabled(isTransferring || isCompleted)
                     }
+                    sizeRow
                 } header: {
                     Text("Options")
-                } footer: {
-                    sizeEstimate
                 }
 
                 Section {
@@ -137,15 +137,25 @@ struct DownloadDetailsSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// The picked option's size sits under the picker: a Picker builds its rows once, before
-    /// the estimates arrive, so a size in the rows never appeared.
-    @ViewBuilder
-    private var sizeEstimate: some View {
-        if let bytes = model.estimatedBytes[effectiveQuality] {
-            Text("Estimated size: \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))")
-        } else if model.isLoading {
-            Text("Estimating size…")
+    /// The picked option's size sits beside it: a Picker builds its rows once, before the
+    /// estimates arrive, so a size inside a row never appeared.
+    private var sizeRow: some View {
+        LabeledContent("Size") {
+            if let bytes = model.estimatedBytes[effectiveQuality] {
+                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            } else if model.isLoading {
+                Text(verbatim: "…")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Unavailable")
+                    .foregroundStyle(.secondary)
+            }
         }
+        .accessibilityLabel("Size")
+        .animation(reduceMotion ? nil : .default, value: model.estimatedBytes[effectiveQuality])
     }
 
     private func qualityLabel(_ quality: VideoQuality) -> some View {
