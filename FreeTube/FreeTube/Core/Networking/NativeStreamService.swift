@@ -58,23 +58,49 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         let audio = streams.filterAudioOnly()
             .filter { $0.isNativelyPlayable && ($0.fileExtension == .m4a || $0.fileExtension == .mp4) }
             .highestAudioBitrateStream()
-        let audioBytes = audio.flatMap { Self.bytes(of: $0, duration: duration) }
         let videos = streams.filterVideoOnly()
             .filter { $0.isNativelyPlayable && $0.fileExtension == .mp4 }
-        var sizes: [VideoQuality: Int64] = [:]
-        if let audioBytes {
-            sizes[.audioOnly] = audioBytes
-        }
+        var selected: [VideoQuality: FreeTubeStreamKit.Stream] = [:]
         for quality in VideoQuality.allCases where quality != .audioOnly {
             guard let cap = quality.heightCap,
-                  let video = videos.filter({ ($0.videoResolution ?? .max) <= cap }).max(by: {
+                  let video = videos.filter({ ($0.videoResolution ?? .max) <= cap }).sorted(by: {
                       let leftHeight = $0.videoResolution ?? 0
                       let rightHeight = $1.videoResolution ?? 0
-                      if leftHeight != rightHeight { return leftHeight < rightHeight }
-                      return ($0.bitrate ?? 0) < ($1.bitrate ?? 0)
-                  }),
-                  let videoBytes = Self.bytes(of: video, duration: duration) else { continue }
-            sizes[quality] = videoBytes + (audioBytes ?? 0)
+                      if leftHeight != rightHeight { return leftHeight > rightHeight }
+                      let leftAVC: Bool
+                      if case .some(.avc1) = $0.videoCodec { leftAVC = true } else { leftAVC = false }
+                      let rightAVC: Bool
+                      if case .some(.avc1) = $1.videoCodec { rightAVC = true } else { rightAVC = false }
+                      if leftAVC != rightAVC { return leftAVC }
+                      return ($0.bitrate ?? 0) > ($1.bitrate ?? 0)
+                  }).first else { continue }
+            selected[quality] = video
+        }
+        var streamsToMeasure = Dictionary(selected.values.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        if let audio { streamsToMeasure[audio.url] = audio }
+        let measured = await withTaskGroup(of: (URL, Int64?).self, returning: [URL: Int64].self) { group in
+            for stream in streamsToMeasure.values {
+                group.addTask {
+                    if let bytes = Self.bytes(of: stream, duration: duration) { return (stream.url, bytes) }
+                    var request = URLRequest(url: stream.url)
+                    request.timeoutInterval = 10
+                    return (stream.url, await RangedMediaDownloadService.probeTotalBytes(request: request))
+                }
+            }
+            var results: [URL: Int64] = [:]
+            for await (url, bytes) in group {
+                if let bytes { results[url] = bytes }
+            }
+            return results
+        }
+        var sizes: [VideoQuality: Int64] = [:]
+        if let audio, let audioBytes = measured[audio.url] {
+            sizes[.audioOnly] = audioBytes
+            for (quality, video) in selected {
+                guard let videoBytes = measured[video.url] else { continue }
+                let (total, overflow) = videoBytes.addingReportingOverflow(audioBytes)
+                if !overflow { sizes[quality] = total }
+            }
         }
         log.info("Estimated download sizes for \(video.id, privacy: .public): \(sizes.count, privacy: .public) qualities in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
         return sizes
@@ -83,7 +109,7 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
     /// Signed stream URLs carry their byte count as `clen`; the bitrate is the fallback.
     private static func bytes(of stream: FreeTubeStreamKit.Stream, duration: TimeInterval?) -> Int64? {
         if let declared = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "clen" })?.value.flatMap(Int64.init) {
+            .queryItems?.first(where: { $0.name == "clen" })?.value.flatMap(Int64.init), declared > 0 {
             return declared
         }
         guard let bitrate = stream.averageBitrate ?? stream.bitrate, bitrate > 0,
