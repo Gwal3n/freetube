@@ -37,6 +37,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     @State private var floatingPinchActive = false
     @State private var floatingPinchSuppressesDrag = false
     @State private var floatingPinchStartWidth: CGFloat?
+    @State private var floatingPinchWidth: CGFloat?
     @State private var floatingPinchGeneration = 0
     @State private var floatingActionsSuppressed = false
     @State private var floatingChromeHiddenForExpansion = false
@@ -65,7 +66,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             )
             let floatingWidth = min(
                 floatingWidthRange.upperBound,
-                max(floatingWidthRange.lowerBound, player.floatingMiniPlayerWidth)
+                max(floatingWidthRange.lowerBound, floatingPinchWidth ?? player.floatingMiniPlayerWidth)
             )
             let floatingSize = PlayerViewportLayout.floatingWindowSize(
                 baseWidth: floatingWidth,
@@ -102,7 +103,9 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     : floatingDragTranslation.height) + floatingDismissTranslation.height
             )
             let containerOrigin = proxy.frame(in: .global).origin
-            let floatingUnderlay = FloatingPlayerUnderlayLayout(
+            let floatingUnderlay = floatingPosition.y + floatingSize.height / 2 <= tabBarTop
+                ? FloatingPlayerUnderlayLayout.hidden
+                : FloatingPlayerUnderlayLayout(
                 frameInGlobal: CGRect(
                     x: containerOrigin.x + floatingPosition.x - floatingSize.width / 2,
                     y: containerOrigin.y + floatingPosition.y - floatingSize.height / 2,
@@ -190,14 +193,11 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                             y: floatingIsStashed ? 0
                                 : 5 * (player.fullScreenPresented ? transition : 1)
                         )
+                        .position(presentedPosition)
                         .modifier(FloatingTabBarOcclusion(
                             tabBarTop: tabBarTop,
                             isEnabled: !player.fullScreenPresented && !isLaunchingFromThumbnail
                         ))
-                        // Position the hosting view itself, not just its SwiftUI drawing. The
-                        // AVPlayerViewController inside can commit a frame ahead of an `.offset`
-                        // animation, exposing video at the destination while the chrome moves.
-                        .position(presentedPosition)
                         .opacity(floatingIsDismissing && floatingShouldFade ? 0 : 1)
                         .zIndex(2)
                         // The UIKit-backed player stays mounted as its host moves between the
@@ -324,6 +324,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 floatingPinchActive = false
                 floatingPinchSuppressesDrag = false
                 floatingPinchStartWidth = nil
+                floatingPinchWidth = nil
             } else {
                 player.finishLaunchPresentation()
                 captionPresentationReady = true
@@ -349,6 +350,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 floatingPinchActive = false
                 floatingPinchSuppressesDrag = false
                 floatingPinchStartWidth = nil
+                floatingPinchWidth = nil
                 floatingActionsSuppressed = false
                 floatingChromeHiddenForExpansion = false
                 Task { @MainActor in
@@ -609,7 +611,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     && abs(value.translation.height) >= abs(value.translation.width)
                 let draggedOut = pastResting > dismissDistance
                 let flickedOut = outwardVelocity > 480
-                    && (pastResting > 12 || projectedPast > dismissDistance * 0.7)
+                    && pastResting > 12 && projectedPast > dismissDistance * 0.7
                 if verticalIntent && (draggedOut || flickedOut) {
                     dismissFloatingPlayer(in: size, window: window, from: actual)
                     return
@@ -712,7 +714,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 let width = min(widthRange.upperBound,
                     max(widthRange.lowerBound, startWidth * value.magnification))
                 withTransaction(Transaction(animation: nil)) {
-                    player.resizeFloatingMiniPlayer(to: width, persist: false)
+                    floatingPinchWidth = width
                 }
             }
             .onEnded { value in
@@ -721,8 +723,10 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     max(widthRange.lowerBound, startWidth * value.magnification))
                 withTransaction(Transaction(animation: nil)) {
                     player.resizeFloatingMiniPlayer(to: width)
+                    floatingPinchWidth = nil
                 }
                 floatingPinchStartWidth = nil
+                floatingPinchWidth = nil
                 floatingPinchActive = false
                 let generation = floatingPinchGeneration
                 Task { @MainActor in
@@ -770,6 +774,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             floatingPinchActive = false
             floatingPinchSuppressesDrag = false
             floatingPinchStartWidth = nil
+            floatingPinchWidth = nil
             floatingActionsSuppressed = false
             player.fullScreenPresented = true
         } completion: {
@@ -909,6 +914,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
         floatingPinchActive = false
         floatingPinchSuppressesDrag = false
         floatingPinchStartWidth = nil
+        floatingPinchWidth = nil
         floatingActionsSuppressed = false
     }
 }
