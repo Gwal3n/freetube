@@ -122,18 +122,27 @@ final class DownloadsStore {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    /// Files a download into `folder`, or back to the top level with `nil`. Rewrites only that
-    /// file's metadata and posts `didChange` so every list reloads.
+    /// Files a download into `folder`, or back to the top level with `nil`. Seeding metadata
+    /// lets an orphan (a file copied in from Files.app) be filed too. Posts `didChange` so
+    /// every list reloads.
     func move(at fileURL: URL, to folder: String?) {
-        guard var metadata = Self.readMetadata(at: fileURL) else { return }
-        metadata.folder = folder
-        do {
-            let blob = try PropertyListEncoder().encode(metadata)
-            try FileXattr.write(blob, key: Self.metadataXattrKey, at: fileURL)
+        if Self.apply(folder: folder, at: fileURL, seedTitle: fileURL.deletingPathExtension().lastPathComponent) {
             log.info("moved \(fileURL.lastPathComponent, privacy: .public) to folder \(folder ?? "none", privacy: .public)")
-        } catch {
-            log.error("move failed for \(fileURL.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+        } else {
+            log.error("move failed for \(fileURL.lastPathComponent, privacy: .public) to folder \(folder ?? "none", privacy: .public)")
         }
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
+    }
+
+    /// Files every download in `folder` into `newName`, or back to the top level with `nil`.
+    /// Rewrites the files off-main and posts one `didChange` for the whole batch.
+    func moveAll(inFolder folder: String, to newName: String?) async {
+        let fileURLs = entries.filter { $0.folder == folder }.map(\.fileURL)
+        guard !fileURLs.isEmpty else { return }
+        let moved = await Task.detached(priority: .utility) {
+            fileURLs.filter { Self.apply(folder: newName, at: $0, seedTitle: nil) }.count
+        }.value
+        log.info("moved \(moved, privacy: .public) of \(fileURLs.count, privacy: .public) downloads to folder \(newName ?? "none", privacy: .public)")
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
@@ -147,6 +156,7 @@ final class DownloadsStore {
         formatID: String,
         originalURL: String?,
         rawThumbnail: Data?,
+        folder: String? = nil,
         at fileURL: URL
     ) async {
         // Capture all inputs by value (they're all Sendable types) so the detached task
@@ -162,7 +172,8 @@ final class DownloadsStore {
                 downloadedAt: .now,
                 originalURL: originalURL,
                 thumbnailData: thumb,
-                duration: duration
+                duration: duration,
+                folder: folder
             )
             do {
                 let blob = try PropertyListEncoder().encode(metadata)
@@ -249,6 +260,39 @@ final class DownloadsStore {
     private nonisolated static func readMetadata(at url: URL) -> DownloadMetadata? {
         guard let blob = FileXattr.read(key: metadataXattrKey, at: url) else { return nil }
         return try? PropertyListDecoder().decode(DownloadMetadata.self, from: blob)
+    }
+
+    /// Rewrites one file's folder. A file with no metadata gets a minimal record around
+    /// `seedTitle`, so an orphan can be filed with its filename as title and no channel.
+    private nonisolated static func apply(folder: String?, at fileURL: URL, seedTitle: String?) -> Bool {
+        let metadata: DownloadMetadata
+        if let stored = readMetadata(at: fileURL) {
+            metadata = stored.withFolder(folder)
+        } else {
+            // An orphan at the top level has nothing to file; one going into a folder needs a
+            // record to hold that folder.
+            guard folder != nil else { return true }
+            guard let seedTitle else { return false }
+            let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+            metadata = DownloadMetadata(
+                videoID: fileURL.deletingPathExtension().lastPathComponent,
+                title: seedTitle,
+                channelName: "",
+                formatID: "manual",
+                downloadedAt: (attributes?[.modificationDate] as? Date) ?? .now,
+                originalURL: nil,
+                thumbnailData: nil,
+                duration: nil,
+                folder: folder
+            )
+        }
+        do {
+            let blob = try PropertyListEncoder().encode(metadata)
+            try FileXattr.write(blob, key: metadataXattrKey, at: fileURL)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Local-file duration via AVURLAsset; call only off-main.

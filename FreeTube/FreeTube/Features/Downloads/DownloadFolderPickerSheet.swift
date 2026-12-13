@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Files one downloaded video into a folder, or back to the top level. Folders exist while a
-/// download uses them, so the only way to start one is here, with the video being filed.
+/// Files one downloaded video into a folder, or back to the top level. Folders outlive the
+/// videos in them, so a new one starts right here along with the video being filed.
 @available(iOS 17.0, *)
 struct DownloadFolderPickerSheet: View {
     let item: SavedItem
-    let folders: [String]
     let onSelect: (String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var folderStore = DownloadFolderStore.shared
     @State private var newFolderName = ""
 
     private var trimmedName: String {
@@ -34,7 +34,7 @@ struct DownloadFolderPickerSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    ForEach(folders, id: \.self) { folder in
+                    ForEach(folderStore.allFolders, id: \.self) { folder in
                         Button {
                             onSelect(folder)
                             dismiss()
@@ -73,8 +73,8 @@ struct DownloadFolderPickerSheet: View {
     }
 
     private func createFolder() {
-        guard !trimmedName.isEmpty else { return }
-        onSelect(trimmedName)
+        guard let name = folderStore.create(trimmedName) else { return }
+        onSelect(name)
         dismiss()
     }
 }

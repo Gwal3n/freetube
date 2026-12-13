@@ -36,6 +36,12 @@ struct DownloadsScreen: View {
     @State private var selectedFolder: String?
     /// Download the folder picker is open for, or nil while it is closed.
     @State private var moveItem: SavedItem?
+    /// Folder names the user made, kept even while a folder holds no video.
+    @State private var folderStore = DownloadFolderStore.shared
+    @State private var folderNameField = ""
+    @State private var showsFolderPrompt = false
+    @State private var renamingFolder: String?
+    @State private var pendingFolderDeletion: String?
 
     /// What the user can sort by. `duration` reads each file's AVAsset at row-build time —
     /// inexpensive because we already cached it once per launch.
@@ -83,10 +89,10 @@ struct DownloadsScreen: View {
             .filter { matchesSearch($0.title, $0.channelName, $0.videoID) })
     }
 
-    /// Folder names in use. Hidden inside a folder and while searching, so each list stays flat.
+    /// Folder names to show. Hidden inside a folder and while searching, so each list stays flat.
     private var visibleFolders: [String] {
         guard !isSearching, selectedFolder == nil else { return [] }
-        return store.folders
+        return folderStore.allFolders
     }
 
     private func folderCount(_ folder: String) -> Int {
@@ -147,7 +153,7 @@ struct DownloadsScreen: View {
 
     private var downloadsRoot: some View {
             List(selection: $selectedIDs) {
-                if !visibleFolders.isEmpty {
+                if !isSearching && selectedFolder == nil {
                     Section("Folders") {
                         ForEach(visibleFolders, id: \.self) { folder in
                             Button {
@@ -165,6 +171,29 @@ struct DownloadsScreen: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(isSelecting)
+                            .contextMenu {
+                                Button {
+                                    folderNameField = folder
+                                    renamingFolder = folder
+                                    showsFolderPrompt = true
+                                } label: {
+                                    Label("Rename Folder", systemImage: "pencil")
+                                }
+                                Button(role: .destructive) {
+                                    pendingFolderDeletion = folder
+                                } label: {
+                                    Label("Delete Folder", systemImage: "trash")
+                                }
+                            }
+                        }
+                        if !isSelecting {
+                            Button {
+                                folderNameField = ""
+                                renamingFolder = nil
+                                showsFolderPrompt = true
+                            } label: {
+                                Label("New Folder", systemImage: "folder.badge.plus")
+                            }
                         }
                     }
                 }
@@ -244,7 +273,10 @@ struct DownloadsScreen: View {
                     }
                 }
 
-                if !savedItems.isEmpty || !isSearching {
+                // At the top level with every download filed in a folder, the folders above say
+                // where they are — an empty "Saved on device" section would only repeat it.
+                if !savedItems.isEmpty
+                    || (!isSearching && (scopedCount > 0 || selectedFolder != nil || totalCount == 0)) {
                     Section {
                         if savedItems.isEmpty && !isSearching {
                             if scopedCount > 0 {
@@ -371,6 +403,30 @@ struct DownloadsScreen: View {
             } message: { item in
                 Text("“\(item.title)” will be permanently removed from your device.")
             }
+            .alert(
+                renamingFolder == nil ? "New Folder" : "Rename Folder",
+                isPresented: $showsFolderPrompt
+            ) {
+                TextField("Folder name", text: $folderNameField)
+                Button(renamingFolder == nil ? "Create" : "Rename") { submitFolderName() }
+                Button("Cancel", role: .cancel) { resetFolderPrompt() }
+            }
+            .alert(
+                "Delete Folder?",
+                isPresented: Binding(
+                    get: { pendingFolderDeletion != nil },
+                    set: { if !$0 { pendingFolderDeletion = nil } }
+                ),
+                presenting: pendingFolderDeletion
+            ) { folder in
+                Button("Delete", role: .destructive) {
+                    Task { await folderStore.delete(folder) }
+                    pendingFolderDeletion = nil
+                }
+                Button("Cancel", role: .cancel) { pendingFolderDeletion = nil }
+            } message: { folder in
+                Text("Downloads in “\(folder)” move back to the top level.")
+            }
             .confirmationDialog(
                 "Remove downloaded playlist?",
                 isPresented: Binding(
@@ -415,10 +471,7 @@ struct DownloadsScreen: View {
                 }
             }
             .sheet(item: $moveItem) { item in
-                DownloadFolderPickerSheet(
-                    item: item,
-                    folders: store.folders
-                ) { folder in
+                DownloadFolderPickerSheet(item: item) { folder in
                     store.move(at: item.fileURL, to: folder)
                     moveItem = nil
                 }
@@ -661,6 +714,22 @@ struct DownloadsScreen: View {
     }
 
     // MARK: - Actions
+
+    private func submitFolderName() {
+        if let folder = renamingFolder {
+            let newName = folderNameField
+            Task { await folderStore.rename(folder, to: newName) }
+        } else {
+            _ = folderStore.create(folderNameField)
+        }
+        resetFolderPrompt()
+    }
+
+    private func resetFolderPrompt() {
+        folderNameField = ""
+        renamingFolder = nil
+        showsFolderPrompt = false
+    }
 
     private func deleteSavedItem(_ item: SavedItem) {
         // `DownloadsStore.delete` removes the file (xattrs go with it) and posts the

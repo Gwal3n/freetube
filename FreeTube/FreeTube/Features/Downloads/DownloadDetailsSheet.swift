@@ -15,6 +15,10 @@ struct DownloadDetailsSheet: View {
     @State private var audioOnly = false
     @State private var didStartDownload = false
     @State private var downloads = DownloadManager.shared
+    @State private var folderStore = DownloadFolderStore.shared
+    @State private var selectedFolder: String?
+    @State private var newFolderName = ""
+    @State private var showsNewFolderPrompt = false
 
     private let videoQualities: [VideoQuality] = [
         .auto, .p2160, .p1440, .p1080, .p720, .p480, .p360, .p240, .p144
@@ -99,6 +103,21 @@ struct DownloadDetailsSheet: View {
                         .disabled(isTransferring || isCompleted)
                     }
                     sizeRow
+                    if !isCompleted {
+                        Picker("Folder", selection: $selectedFolder) {
+                            Text("None").tag(String?.none)
+                            ForEach(folderStore.allFolders, id: \.self) { folder in
+                                Text(verbatim: folder)
+                                    .tag(String?.some(folder))
+                            }
+                        }
+                        .disabled(isTransferring)
+                        Button("New Folder…") {
+                            newFolderName = ""
+                            showsNewFolderPrompt = true
+                        }
+                        .disabled(isTransferring)
+                    }
                 } header: {
                     Text("Options")
                 }
@@ -125,6 +144,7 @@ struct DownloadDetailsSheet: View {
                    saved != .audioOnly {
                     selectedQuality = saved
                 }
+                selectedFolder = folderStore.pendingFolder(for: video.id)
                 await model.loadEstimates(for: video)
             }
             .onChange(of: activeSnapshot?.id) { _, newID in
@@ -132,6 +152,16 @@ struct DownloadDetailsSheet: View {
                 if didStartDownload, newID == nil, !isCompleted {
                     didStartDownload = false
                 }
+            }
+            .alert("New Folder", isPresented: $showsNewFolderPrompt) {
+                TextField("Folder name", text: $newFolderName)
+                Button("Create") {
+                    if let name = folderStore.create(newFolderName) {
+                        selectedFolder = name
+                    }
+                    newFolderName = ""
+                }
+                Button("Cancel", role: .cancel) { newFolderName = "" }
             }
         }
         .presentationDetents([.medium, .large])
@@ -198,6 +228,7 @@ struct DownloadDetailsSheet: View {
         } else {
             Button {
                 didStartDownload = true
+                folderStore.setPendingFolder(selectedFolder, for: video.id)
                 onDownload(effectiveQuality)
             } label: {
                 Text("Download")
