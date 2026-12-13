@@ -154,7 +154,7 @@ struct DownloadsScreen: View {
     private var downloadsRoot: some View {
             List(selection: $selectedIDs) {
                 if !isSearching && selectedFolder == nil {
-                    Section("Folders") {
+                    Section {
                         ForEach(visibleFolders, id: \.self) { folder in
                             Button {
                                 withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
@@ -186,13 +186,22 @@ struct DownloadsScreen: View {
                                 }
                             }
                         }
-                        if !isSelecting {
-                            Button {
-                                folderNameField = ""
-                                renamingFolder = nil
-                                showsFolderPrompt = true
-                            } label: {
-                                Label("New Folder", systemImage: "folder.badge.plus")
+                    } header: {
+                        HStack {
+                            Text("Folders")
+                            Spacer()
+                            if !isSelecting {
+                                Button {
+                                    folderNameField = ""
+                                    renamingFolder = nil
+                                    showsFolderPrompt = true
+                                } label: {
+                                    Image(systemName: "plus")
+                                        .font(.body.weight(.semibold))
+                                        .frame(minWidth: 32, minHeight: 28)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityLabel("New Folder")
                             }
                         }
                     }
