@@ -12,6 +12,8 @@ protocol NativeStreamServicing: Sendable {
     func resolvePaired(video: Video, quality: VideoQuality) async throws -> NativeStreamResult
     /// Local VISIONOS caption track list without resolving a playable stream.
     func fetchCaptionTracks(videoID: String) async -> [VideoCaptionTrack]
+    /// Best-effort download sizes per quality from the same extractor the download uses.
+    func estimatedSizes(for video: Video) async -> [VideoQuality: Int64]
 
     func invalidateCachedPrimaryStream(videoID: String, quality: VideoQuality) async
 }
@@ -19,6 +21,7 @@ protocol NativeStreamServicing: Sendable {
 extension NativeStreamServicing {
     func invalidateCachedPrimaryStream(videoID: String, quality: VideoQuality) async {}
     func fetchCaptionTracks(videoID: String) async -> [VideoCaptionTrack] { [] }
+    func estimatedSizes(for video: Video) async -> [VideoQuality: Int64] { [:] }
 }
 
 nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked Sendable {
@@ -37,6 +40,57 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
     func fetchCaptionTracks(videoID: String) async -> [VideoCaptionTrack] {
         let youtube = YouTube(videoID: videoID, methods: [.local])
         return await sourceCaptionTracks(from: youtube, videoID: videoID)
+    }
+
+    func estimatedSizes(for video: Video) async -> [VideoQuality: Int64] {
+        let startedAt = Date()
+        let youtube = YouTube(videoID: video.id, methods: [.local])
+        let streams: [FreeTubeStreamKit.Stream]
+        do {
+            streams = try await youtube.streams
+        } catch {
+            let nsError = error as NSError
+            log.notice("Size estimate extraction failed for \(video.id, privacy: .public): \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
+            return [:]
+        }
+        logLegacyClientOutcomes(from: youtube, videoID: video.id)
+        let duration = video.duration
+        let audio = streams.filterAudioOnly()
+            .filter { $0.isNativelyPlayable && ($0.fileExtension == .m4a || $0.fileExtension == .mp4) }
+            .highestAudioBitrateStream()
+        let audioBytes = audio.flatMap { Self.bytes(of: $0, duration: duration) }
+        let videos = streams.filterVideoOnly()
+            .filter { $0.isNativelyPlayable && $0.fileExtension == .mp4 }
+        var sizes: [VideoQuality: Int64] = [:]
+        if let audioBytes {
+            sizes[.audioOnly] = audioBytes
+        }
+        for quality in VideoQuality.allCases where quality != .audioOnly {
+            guard let cap = quality.heightCap,
+                  let video = videos.filter({ ($0.videoResolution ?? .max) <= cap }).max(by: {
+                      let leftHeight = $0.videoResolution ?? 0
+                      let rightHeight = $1.videoResolution ?? 0
+                      if leftHeight != rightHeight { return leftHeight < rightHeight }
+                      return ($0.bitrate ?? 0) < ($1.bitrate ?? 0)
+                  }),
+                  let videoBytes = Self.bytes(of: video, duration: duration) else { continue }
+            sizes[quality] = videoBytes + (audioBytes ?? 0)
+        }
+        log.info("Estimated download sizes for \(video.id, privacy: .public): \(sizes.count, privacy: .public) qualities in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
+        return sizes
+    }
+
+    /// Signed stream URLs carry their byte count as `clen`; the bitrate is the fallback.
+    private static func bytes(of stream: FreeTubeStreamKit.Stream, duration: TimeInterval?) -> Int64? {
+        if let declared = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "clen" })?.value.flatMap(Int64.init) {
+            return declared
+        }
+        guard let bitrate = stream.averageBitrate ?? stream.bitrate, bitrate > 0,
+              let duration, duration.isFinite, duration > 0 else { return nil }
+        let value = Double(bitrate) * duration / 8
+        guard value.isFinite, value > 0, value < Double(Int64.max) else { return nil }
+        return Int64(value)
     }
 
     /// Returns an HLS, progressive video, or audio-only URL suitable for `AVPlayer`.
