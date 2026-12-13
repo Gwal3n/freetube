@@ -134,8 +134,9 @@ final class SubscriptionFeedViewModel {
         refreshedChannels = 0
         let snapshot = subscriptions.subscriptions
         refreshChannelCount = snapshot.count
-        let task = Task { [service] in
-            await service.refresh(subscriptions: snapshot) { [weak self] completed, total in
+        let task = Task { [service, writer] in
+            await writer.pruneSubscriptionFeed(validChannelIDs: Set(snapshot.map(\.id)))
+            return await service.refresh(subscriptions: snapshot) { [weak self] completed, total in
                 await self?.updateRefreshProgress(completed: completed, total: total, for: refreshID)
             }
         }
@@ -221,18 +222,35 @@ final class SubscriptionFeedViewModel {
     func retryFailedChannels() async {
         let channels = failedChannels
         guard !channels.isEmpty, !isRefreshing else { return }
+        activeViewCountTask?.cancel()
+        activeViewCountTask = nil
+        activeViewCountID = nil
+        let refreshID = UUID()
+        activeRefreshID = refreshID
         isRefreshing = true
         showsRefreshProgress = true
         refreshedChannels = 0
         refreshChannelCount = channels.count
-        let result = await service.refresh(subscriptions: channels) { [weak self] completed, total in
-            await self?.updateRetryProgress(completed: completed, total: total)
+        let task = Task { [service] in
+            await service.refresh(subscriptions: channels) { [weak self] completed, total in
+                await self?.updateRefreshProgress(completed: completed, total: total, for: refreshID)
+            }
         }
-        guard !Task.isCancelled else {
+        activeRefreshTask = task
+        let result = await task.value
+        guard activeRefreshID == refreshID else {
+            if activeRefreshID == nil { await loadCache() }
+            return
+        }
+        activeRefreshTask = nil
+        activeRefreshID = nil
+        guard !task.isCancelled else {
+            log.info("Feed retry cancelled")
             isRefreshing = false
             showsRefreshProgress = false
             refreshedChannels = 0
             refreshChannelCount = 0
+            await loadCache()
             return
         }
         failedChannels = result.failedChannels
@@ -254,7 +272,6 @@ final class SubscriptionFeedViewModel {
         showsRefreshProgress = false
         refreshedChannels = 0
         refreshChannelCount = 0
-        failedChannels = []
     }
 
     func dismissRefreshWarning() {
@@ -263,12 +280,6 @@ final class SubscriptionFeedViewModel {
 
     private func updateRefreshProgress(completed: Int, total: Int, for refreshID: UUID) {
         guard activeRefreshID == refreshID else { return }
-        refreshedChannels = completed
-        refreshChannelCount = total
-    }
-
-    private func updateRetryProgress(completed: Int, total: Int) {
-        guard isRefreshing else { return }
         refreshedChannels = completed
         refreshChannelCount = total
     }

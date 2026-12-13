@@ -21,7 +21,6 @@ nonisolated final class SubscriptionFeedService: SubscriptionFeedServicing {
 
     func refresh(subscriptions: [LocalSubscription], onProgress: @Sendable (Int, Int) async -> Void) async -> SubscriptionFeedRefresh {
         await onProgress(0, subscriptions.count)
-        await writer.pruneSubscriptionFeed(validChannelIDs: Set(subscriptions.map(\.id)))
         var succeeded = 0
         var failedChannels: [LocalSubscription] = []
 
