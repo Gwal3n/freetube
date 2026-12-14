@@ -1,9 +1,6 @@
 import Foundation
 
 /// Anonymous lookup for the channel preview's join-date label.
-///
-/// YouTube retired the `/about` browse `params` path. Join date now lives on the channel
-/// engagement-panel continuation (`aboutChannelViewModel.joinedDateText`).
 @available(iOS 17.0, *)
 enum ChannelJoinedDateFetcher {
     private static let browseURL = URL(string: "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")!

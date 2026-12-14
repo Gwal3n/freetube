@@ -11,16 +11,14 @@ extension PlayerStateManager {
         let boundedRate = fastPlayback.select(rate, isPreparing: isPreparingFastPlayback)
         log.info("Playback speed selected: \(boundedRate, privacy: .public)x")
         playbackRate = boundedRate
-        // The player menu changes this video only. Settings owns the saved default; writing
-        // menu choices there made subsequent HLS videos start at a capped 2x after a 3x choice.
+        // Menu changes stay local; Settings owns the saved default.
         reconcilePlaybackRate()
         if let item = player.currentItem, item.status == .readyToPlay {
             log.info("Playback speed applied: selected=\(self.playbackRate, privacy: .public)x effective=\(self.effectivePlaybackRate, privacy: .public)x actual=\(self.player.rate, privacy: .public)x canPlayFastForward=\(item.canPlayFastForward, privacy: .public) pitch=\(item.audioTimePitchAlgorithm, privacy: .public)")
         }
     }
 
-    /// Hold and menu speeds share the same capability checks and progressive-source experiment.
-    /// Releasing a hold cancels unresolved work without changing the user's saved base speed.
+    /// Hold and menu speeds share the same capability checks.
     func beginTemporaryPlaybackRate(_ rate: Double) {
         guard !hasEnded,
               loadState == .readyToPlay,
@@ -38,18 +36,16 @@ extension PlayerStateManager {
 
     private var requestedTransportRate: Double { fastPlayback.requestedRate(baseRate: playbackRate) }
 
-    /// Never send an unsupported HLS rate to AVPlayer. A paused, invisible probe prepares the
-    /// alternative first, leaving the current video audible and seekable at up to 2x meanwhile.
     // MARK: - Preparation
 
+    /// Prepares an alternative source when the item cannot fast-forward.
     func reconcilePlaybackRate() {
         applyEffectivePlaybackRate()
         guard requestedTransportRate > 2 else {
             if !fastPlayback.isInstalling { cancelFastPlaybackPreparation() }
             return
         }
-        // A hold must not start a potentially large temporary download. A saved high-speed
-        // preference also waits for an explicit tap on each new online video.
+        // A hold never starts a download; a saved speed needs a tap per video.
         guard fastPlayback.temporaryRate == nil, fastPlayback.userRequested else { return }
         guard let item = player.currentItem, item.status == .readyToPlay,
               !item.canPlayFastForward, loadState == .readyToPlay,
@@ -138,8 +134,7 @@ extension PlayerStateManager {
         var replacementAccepted = false
         var switchPosition: TimeInterval?
         defer {
-            // A cancellation during the final item handoff must not strand the visible player
-            // on a half-loaded temporary source. Restore the still-valid original item first.
+            // Restore the original item if the handoff is cancelled.
             if let installedReplacement, !replacementAccepted,
                player.currentItem === installedReplacement,
                currentVideo?.id == video.id, playbackSessionID == session {
@@ -188,8 +183,7 @@ extension PlayerStateManager {
         } catch {
             guard !Task.isCancelled, fastPlayback.generation == generation,
                   playbackSessionID == session else { return }
-            // Keep signed stream URLs out of diagnostics. Error type + code distinguish
-            // transfer, export and probe failures without logging NSError userInfo.
+            // Keep signed URLs out of diagnostics.
             log.notice("Fast playback candidate rejected before swap: \(PlayerItemReadinessGate.describe(itemError: error), privacy: .public) type=\(String(reflecting: type(of: error)), privacy: .public)")
             failFastPlayback(message: "Higher speeds are unavailable for this video")
             return
@@ -199,8 +193,7 @@ extension PlayerStateManager {
               playbackQuality == quality, requestedTransportRate > 2,
               !hasEnded, player.currentItem === originalItem, loadState == .readyToPlay else { return }
 
-        // Capture the position at the handoff, not when extraction started. Any playback and
-        // seeks performed while the progressive URL was resolving must carry into the new item.
+        // Capture the position at the handoff, not when extraction started.
         let time = player.currentTime().seconds
         let position = time.isFinite && time >= 0 ? time : elapsed
         switchPosition = position

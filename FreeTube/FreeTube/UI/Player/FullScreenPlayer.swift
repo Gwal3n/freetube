@@ -55,8 +55,7 @@ struct FullScreenPlayer: View {
     @State private var isUpNextExpanded = false
     @State private var upNextVisibleLimit = 5
     @State private var panelExpansion: CGFloat = 0
-    /// Portrait videos use an in-place fullscreen mode rather than rotating a tall source into a
-    /// short landscape viewport. The same fullscreen control toggles this state back off.
+    /// Portrait videos use an in-place fullscreen mode instead of rotating a tall source.
     @State private var portraitVideoFullscreen = false
     @State private var fullscreenSwipeTranslation: CGFloat = 0
     @State private var fullscreenSwipeIsVertical: Bool?
@@ -193,8 +192,7 @@ struct FullScreenPlayer: View {
                         onRestoreFromPictureInPicture: {
                             let hadInlinePlayer = player.miniPlayerVisible
                             player.miniPlayerVisible = true
-                            // System PiP may end merely because the app came back to foreground.
-                            // Keep an existing in-app mini-player mini instead of expanding it.
+                            // Returning to foreground can end system PiP; keep the mini player mini.
                             if !hadInlinePlayer { player.fullScreenPresented = true }
                             player.requestInlinePlaybackRestoration()
                         },
@@ -231,18 +229,13 @@ struct FullScreenPlayer: View {
                             }
                         }
                     ))
-                    // Clip the media before transforming it, so the rounded edge used while
-                    // exiting travels with the picture. Clipping after the entry scale instead
-                    // cuts the upward stretch off at the original video frame below the status bar.
+                    // Clip before scaling so the rounded edge travels with the exit.
                     .clipShape(
                         RoundedRectangle(
                             cornerRadius: fullscreenSwipeCornerRadius(viewportHeight: proxy.size.height),
                             style: .continuous
                         )
                     )
-                    // Entering fullscreen grows the media upward from a planted bottom edge,
-                    // matching the direct-manipulation language used by YouTube. Exiting retains
-                    // the subtle uniform shrink while travelling down.
                     .scaleEffect(fullscreenExitScale(viewportHeight: proxy.size.height))
                     .scaleEffect(
                         fullscreenEntryScale(surfaceHeight: surfaceHeight),
@@ -356,9 +349,7 @@ struct FullScreenPlayer: View {
                     fullscreenSwipeIsVertical = nil
                     fullscreenSwipeStartedInExpectedDirection = false
                     fullscreenSwipeHidControls = false
-                    // The playlist browser has its own scroll position. Leave the underlying
-                    // details offset alone while it stays open so changing rows cannot make the
-                    // video and browser boundary jump to the top between frames.
+                    // Leave the details offset alone while the playlist browser is open.
                     if player.activePanel != .playlist {
                         panelScrollOffset = 0
                         player.playerPanelAtTop = true
@@ -375,9 +366,6 @@ struct FullScreenPlayer: View {
                         return
                     }
                     if state == .readyToPlay, player.isPlaying {
-                        // The initial onAppear/current-video callbacks run while resolution is
-                        // still pending, when showPlayerControls cannot schedule its hide timer.
-                        // Readiness is the first reliable point at which playback can own it.
                         showPlayerControls()
                     }
                     guard state == .readyToPlay,
@@ -387,8 +375,6 @@ struct FullScreenPlayer: View {
                     detailsModel.loadIfNeeded(for: video, player: player)
                 }
                 .onChange(of: player.hasEnded) { _, hasEnded in
-                    // The final frame stays visible when autoplay is off. Reveal Replay and
-                    // leave it visible instead of retaining the playback auto-hide state.
                     if hasEnded {
                         controlsVisibility.show(isPlaying: false, reduceMotion: reduceMotion)
                     }
@@ -408,8 +394,6 @@ struct FullScreenPlayer: View {
                     contentWidth: surfaceWidth,
                     minimumContentHeight: viewport.minimumPanelContentHeight
                 )
-                // Keep the previous landscape video/sidebar geometry. Only constrain the lower
-                // metadata column so its title and rows cannot extend underneath a side panel.
                 .frame(width: surfaceWidth, alignment: .leading)
                 .opacity(chromePresentationReady ? max(0, 1 - collapseProgress * 2.5) : 0)
                 .transition(.opacity)
@@ -430,10 +414,7 @@ struct FullScreenPlayer: View {
                     height: isLandscape ? proxy.size.height : max(0, proxy.size.height - chapterTop)
                 )
                 .offset(y: isLandscape ? 0 : chapterTop)
-                // Moving the landscape material sidebar while simultaneously widening the player
-                // leaves a stale strip at the trailing edge for one render pass. Remove it
-                // atomically and let the underlying column resize; portrait retains its sheet
-                // transition because its geometry does not change horizontally.
+                // Portrait slides up; landscape resizes in place.
                 .transition(isLandscape ? .identity : .move(edge: .bottom))
                 .opacity(max(0, 1 - collapseProgress * 2.5))
                 .allowsHitTesting(collapseProgress < 0.05)
@@ -478,8 +459,7 @@ struct FullScreenPlayer: View {
         // Follow app appearance outside the black video surface, including the status area.
         .background {
             Color(uiColor: .systemBackground).ignoresSafeArea()
-            // In floating mode the moving host should contain only the video. The expanded
-            // details canvas fades away instead of travelling down as a miniature sheet.
+            // In floating mode only the video travels; the details canvas fades out.
             .opacity(player.fullScreenPresented && chromePresentationReady
                 ? max(0, 1 - collapseProgress * 2.5) : 0)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: player.fullScreenPresented)
@@ -613,7 +593,7 @@ struct FullScreenPlayer: View {
             player.portraitPlayerFullscreenActive = false
         }
 
-        // Fill the GeometryReader so thinMaterial extends below the panel content.
+        // Fill the GeometryReader so the material extends below the panel content.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
@@ -747,8 +727,7 @@ struct FullScreenPlayer: View {
         .zIndex(3)
     }
 
-    /// Hold-speed feedback follows its chosen style and optional auto-hide; seek feedback always
-    /// uses the pill. Live holds never change rate — a short notice explains why.
+    /// Hold-speed feedback follows its chosen style; live holds only show a notice.
     private var gestureBadge: (text: String, isPlain: Bool)? {
         if isShowingLiveHoldNotice {
             return (String(localized: "Unavailable live"), false)
@@ -812,9 +791,7 @@ struct FullScreenPlayer: View {
         return 1 - progress * 0.035
     }
 
-    /// Grow uniformly from the bottom centre so the picture expands upward and outward without
-    /// changing its aspect ratio. The capped travel prevents an exploratory swipe from scaling
-    /// the media without bound before the fullscreen threshold is crossed.
+    /// Grow uniformly from the bottom centre, capped before the fullscreen threshold.
     private func fullscreenEntryScale(surfaceHeight: CGFloat) -> CGFloat {
         guard fullscreenSwipeTranslation < 0 else { return 1 }
         let maximumGrowthTravel = min(110, surfaceHeight * 0.28)
@@ -855,9 +832,7 @@ struct FullScreenPlayer: View {
                 if fullscreenSwipeIsVertical == nil {
                     fullscreenSwipeIsVertical = abs(value.translation.height)
                         > abs(value.translation.width) * 1.15
-                    // Lock eligibility when this drag first becomes vertical. A downward
-                    // collapse drag must not turn into an upward fullscreen swipe if the
-                    // finger reverses during the same gesture.
+                    // Lock direction on the first vertical movement.
                     fullscreenSwipeStartedInExpectedDirection = fullscreenSwipeIsVertical == true
                         && value.translation.height * expectedDirection > 0
                     if fullscreenSwipeStartedInExpectedDirection,
@@ -941,8 +916,6 @@ struct FullScreenPlayer: View {
         } else {
             requestPlayerOrientation(.landscapeRight)
         }
-        // The upward gesture faded the controls out before stretching the picture. Keep them
-        // hidden after entry; a normal tap can reveal them without flashing the fixed scrim back.
     }
 
     private func exitFullscreen(revealControls: Bool = true) {
@@ -962,8 +935,6 @@ struct FullScreenPlayer: View {
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 
-    /// Default panel mode. No NavigationStack wrapping — the outer popup's `.thinMaterial`
-    /// shows through directly behind metadata, Up Next, and Comments.
     @ViewBuilder
     private func panel(
         _ video: Video,
@@ -996,8 +967,6 @@ struct FullScreenPlayer: View {
                     .onScrollGeometryChange(for: CGFloat.self) { geometry in
                         max(0, geometry.contentOffset.y + geometry.contentInsets.top)
                     } action: { _, offset in
-                        // The sample above saturates at the collapse range, but folding a branch
-                        // still needs the live offset; this only writes a reference type.
                         panelScroller.contentOffset = offset
                     }
                     .onScrollPhaseChange { _, phase in
@@ -1033,8 +1002,6 @@ struct FullScreenPlayer: View {
     }
 
     private func updatePanelScroll(collapseOffset: CGFloat, isAtTop: Bool) {
-        // Past the tall-video collapse range, ordinary scrolling must not invalidate the
-        // entire player and expanded comment tree for every pixel of movement.
         if panelScrollOffset != collapseOffset {
             panelScrollOffset = collapseOffset
         }
@@ -1043,8 +1010,7 @@ struct FullScreenPlayer: View {
         }
     }
 
-    /// Shrinks the collapse hit-target to the video still above a raised playlist / chapters /
-    /// live-chat sheet. Fully expanded sheets report ~0 so their dismiss owns the drag.
+    /// Height of the video above a raised panel; the panel's dismiss owns the drag.
     private func publishUncoveredVideoHeight(surfaceHeight: CGFloat) {
         guard player.fullScreenPresented, collapseProgress == 0 else { return }
         let coveredFraction = player.activePanel == nil ? 0 : panelExpansion
@@ -1074,9 +1040,7 @@ struct FullScreenPlayer: View {
                         let bottomPadding = player.activePlaylist == nil
                             ? CGFloat(16)
                             : 84 + PlayerLayoutMetrics.safeAreaInsets.bottom
-                        // A short panel cannot retain a bottom-aligned heading after the
-                        // comment rows disappear. Finish only after the scroll view becomes idle,
-                        // so its content range does not change during the scroll animation.
+                        // Finish only once the scroll view is idle.
                         let needsTop = commentsHeadingBottom + bottomPadding <= panelViewportHeight
                         if needsTop && player.playerPanelAtTop {
                             completion()
@@ -1123,13 +1087,9 @@ struct FullScreenPlayer: View {
                 ? 16
                 : 84 + PlayerLayoutMetrics.safeAreaInsets.bottom)
             .coordinateSpace(name: "playerPanelContent")
-            // While the header is collapsing, counteract the ScrollView's own content movement.
-            // Use real padding rather than a visual offset: an offset does not enlarge the
-            // ScrollView's measured content and made the final comments unreachable by exactly
-            // this compensation distance.
+            // Counteract the ScrollView's own content movement while the header collapses.
             .padding(.top, min(max(panelScrollOffset, 0), collapseRange))
-            // Preserve enough scroll extent to consume the complete header collapse even when
-            // comments and Up Next are both collapsed and the natural feed is very short.
+            // Keep enough scroll extent to consume the whole header collapse.
             .frame(minHeight: minimumContentHeight, alignment: .top)
             .id("playerPanelTop")
         }
@@ -1370,8 +1330,6 @@ struct FullScreenPlayer: View {
         }
     }
 
-    /// Collapse the expanded player, then push a destination. Completion is deadline-backed in
-    /// `requestPlayerCollapse` so a stalled spring cannot freeze navigation.
     private func collapseForNavigation(_ navigate: @escaping () -> Void) {
         withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
             player.activePanel = nil

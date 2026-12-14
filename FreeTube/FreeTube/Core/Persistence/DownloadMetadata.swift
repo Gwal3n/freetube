@@ -12,7 +12,6 @@ nonisolated struct DownloadMetadata: Codable, Sendable {
     let thumbnailData: Data?
     /// Baked at write time so list bodies never probe AVURLAsset.
     let duration: TimeInterval?
-    /// Folder the user filed this download in. Folders exist while a download uses them.
     var folder: String?
 
     func withFolder(_ folder: String?) -> DownloadMetadata {

@@ -17,7 +17,7 @@ nonisolated enum FileXattr {
         }
     }
 
-    /// Write (or replace) an extended attribute. Throws on any failure so callers can log.
+    /// Throws on any failure so callers can log.
     static func write(_ data: Data, key: String, at url: URL) throws {
         let status = url.withUnsafeFileSystemRepresentation { cPath -> Int32 in
             guard let cPath else { return -1 }
@@ -33,8 +33,7 @@ nonisolated enum FileXattr {
         }
     }
 
-    /// Remove an attribute. No-op when the attribute doesn't exist (matches the
-    /// ObjC reference implementation that early-returns success in that case).
+    /// No-op when the attribute does not exist.
     static func remove(key: String, at url: URL) {
         url.withUnsafeFileSystemRepresentation { cPath in
             guard let cPath else { return }

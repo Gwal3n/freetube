@@ -5,8 +5,7 @@ import Observation
 @Observable
 @MainActor
 final class ChannelViewModel {
-    /// Identifies which channel content destination a paginated request should target. Video sort
-    /// state is tracked independently by `ChannelVideoSort` below.
+    /// Which content tab a paginated request targets; video sort is tracked separately.
     enum Tab: String, CaseIterable, Identifiable {
         case allVideos, shorts, directs, playlists
         var id: String { rawValue }
@@ -14,16 +13,13 @@ final class ChannelViewModel {
 
     let channelID: String
     private(set) var details: ChannelDetails?
-    /// Full about-panel join label, e.g. "Joined Mar 21, 2008". Loaded independently of the
-    /// tabbed channel page because YouTube only exposes it on the engagement-panel continuation.
+    /// Join label such as "Joined Mar 21, 2008", from the about-panel continuation.
     private(set) var joinedText: String?
-    // The screen schedules its initial load on appearance. Reserve loading geometry from the
-    // first frame, rather than briefly showing the idle/retry state before `.task` starts.
+    // Reserve loading geometry from the first frame; `.task` starts later.
     private(set) var isLoading: Bool = true
     private(set) var isRefreshing = false
     private(set) var initialLoadFailed = false
-    /// True while a per-tab continuation request is in flight. Used by the tab screen to avoid
-    /// firing duplicate "load more" requests when the user is rapidly scrolling near the bottom.
+    /// True while a per-tab continuation request is in flight.
     private(set) var isLoadingMore: [Tab: Bool] = [:]
     private(set) var videoTabs: [ChannelVideoSort: ChannelTab<Video>] = [:]
     private(set) var loadingVideoSorts: Set<ChannelVideoSort> = []
@@ -53,8 +49,7 @@ final class ChannelViewModel {
 
     func load() async {
         if let task = initialLoadTask {
-            // Reopening joins the same request instead of exiting while the cancelled view's
-            // task owns it. This task belongs to this channel model, not a view appearance.
+            // Reopening joins the request the cancelled view's task already owns.
             await task.value
             return
         }
@@ -69,8 +64,7 @@ final class ChannelViewModel {
         await task.value
     }
 
-    /// Pull-to-refresh keeps the current page visible until a complete replacement is ready.
-    /// Only this channel is fetched; a subscribed channel also updates its local feed rows.
+    /// Keeps the current page visible until a complete replacement is ready.
     func refresh(activeSort: ChannelVideoSort = .newest) async {
         guard details != nil else {
             await load()
@@ -93,8 +87,7 @@ final class ChannelViewModel {
                 errorState = ErrorState(from: error)
             }
         }
-        // An unexpectedly empty Videos tab can be a parser miss. Do not erase the cached feed
-        // for that channel merely because this optional channel-page refresh returned no rows.
+        // An empty Videos tab can be a parser miss; keep the cached feed.
         if !refreshed.videos.items.isEmpty,
            localSubscriptions.subscriptions.contains(where: { $0.id == channelID }) {
             await writer.replaceSubscriptionFeedChannel(
@@ -110,8 +103,7 @@ final class ChannelViewModel {
             initialLoadTask = nil
         }
         if details == nil, let cached = cache.details(for: channelID) {
-            // Show the recently opened page immediately; the request below revalidates it and
-            // restores the service's continuation state for pagination.
+            // Show the cached page now; the request below revalidates it.
             let subscribed = localSubscriptions.subscriptions.contains { $0.id == channelID }
             details = cached.replacingChannel(cached.channel.withSubscribed(subscribed))
             videoTabs[.newest] = details?.videos
@@ -130,8 +122,7 @@ final class ChannelViewModel {
             videoTabs[.newest] = loadedDetails.videos
             cache.store(loadedDetails, for: channelID)
             if let channel = details?.channel, channel.isSubscribed {
-                // An imported CSV has no artwork. Refresh its stored display metadata the first
-                // time the user visits the channel, without changing subscription state.
+                // An imported CSV has no artwork; refresh its stored metadata.
                 localSubscriptions.add(channel)
             }
             if loadedDetails.channel.thumbnailURL == nil {
@@ -158,8 +149,7 @@ final class ChannelViewModel {
         ChannelPreviewMetadataStore.shared.adoptJoinedText(fetched, for: channelID)
     }
 
-    /// Continuations need the service state that only a completed request restores, so a page
-    /// shown from `ChannelDetailsCache` cannot paginate until revalidation finishes.
+    /// Cached pages cannot paginate until revalidation finishes.
     private var isRevalidating: Bool {
         initialLoadTask != nil
     }
@@ -215,9 +205,7 @@ final class ChannelViewModel {
         }
     }
 
-    /// Appends the next page of items for the given tab onto `details`. SwiftUI views observing
-    /// `details` re-render automatically because we replace the whole struct (and `@Observable`
-    /// tracks the property).
+    /// Appends the next page onto `details`; `@Observable` re-renders the views.
     func loadMore(for tab: Tab) async {
         guard canLoadMore(for: tab), let current = details else { return }
         isLoadingMore[tab] = true
@@ -271,8 +259,7 @@ final class ChannelViewModel {
             }
             videoTabs[sort] = enrichingChannelMetadata(in: remote)
         } catch {
-            // Preserve the old behavior as an explicit fallback: sort the already-loaded newest
-            // page locally, but do not pretend it is a complete server-sorted result.
+            // Sort the loaded page locally; it is not a complete server-sorted result.
             videoTabs[sort] = ChannelTab(
                 items: sort.localFallback(details?.videos.items ?? []),
                 continuationToken: nil
@@ -307,9 +294,7 @@ final class ChannelViewModel {
         }
     }
 
-    /// Sorted channel responses sometimes omit owner metadata because every row implicitly belongs
-    /// to the channel being browsed. Reattach the already-loaded header identity at this boundary so
-    /// all row consumers receive complete `Video` values, including continuation pages.
+    /// Row responses may omit owner metadata; reattach the loaded header identity.
     private func enrichingChannelMetadata(in tab: ChannelTab<Video>) -> ChannelTab<Video> {
         guard let channel = details?.channel else { return tab }
         return ChannelTab(

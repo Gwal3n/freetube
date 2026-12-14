@@ -9,7 +9,7 @@ extension PlayerStateManager {
 
     /// Installs an item via `removeAllItems` + `insert` (`replaceCurrentItem` is a no-op on empty queue).
     func loadItem(_ item: AVPlayerItem, originalAudioLanguageCode: String? = nil) {
-        // Never log asset URLs; signed credentials live in the query string.
+        // Keep signed asset URLs out of logs.
         let assetKind = item.asset is AVURLAsset ? "URL" : "composition"
         log.info("loadItem: removeAllItems + insert (assetKind=\(assetKind, privacy: .public))")
         player.removeAllItems()
@@ -54,8 +54,6 @@ extension PlayerStateManager {
                     )
                     self.itemLoadStartedAt = nil
                     self.readinessGate.finish(.ready, for: item)
-                    // Local-file playback has no resolveAndPlay readiness branch. Normal stream
-                    // and audio-mode switches reconcile after their own acceptance/seek instead.
                     if self.player.currentItem === item, self.loadState == .readyToPlay,
                        !self.fastPlayback.isInstalling {
                         self.reconcilePlaybackRate()
@@ -103,8 +101,7 @@ extension PlayerStateManager {
             queue: .main
         ) { [weak self, weak item] _ in
             guard let entry = item?.errorLog()?.events.last else { return }
-            // Never include `entry.uri`: YouTube playback URLs are signed, sensitive, and
-            // short-lived. Resolver identity is enough to correlate this with candidate logs.
+            // Keep signed playback URLs out of the log.
             self?.log.error("AVPlayerItem error-log: domain=\(entry.errorDomain, privacy: .public) code=\(entry.errorStatusCode, privacy: .public) comment=\(entry.errorComment ?? "", privacy: .public)")
         }
 
@@ -135,8 +132,7 @@ extension PlayerStateManager {
         }
     }
 
-    /// Only a terminal failure of the accepted, visible stream starts recovery. A stall alone
-    /// remains AVPlayer's job; pre-acceptance failures stay in the startup candidate loop.
+    /// A terminal failure of the accepted stream starts recovery; stalls stay AVPlayer's.
     private func recoverAcceptedStreamIfNeeded(_ item: AVPlayerItem, reason: String) {
         guard player.currentItem === item, acceptedStreamItem === item,
               let strategy = acceptedStreamStrategy, let video = currentVideo,
@@ -217,8 +213,6 @@ extension PlayerStateManager {
         let sessionID = recovery?.sessionID ?? playbackSessionID
         log.info("resolveAndPlay: start for \(video.id, privacy: .public) recovery=\(recovery != nil, privacy: .public)")
         let resolutionStartedAt = Date()
-        // The model-actor read runs alongside network resolution and is consumed only after the
-        // winning AVPlayerItem is ready, so resume support adds no work to the critical path.
         let shouldLoadSavedProgress = recovery == nil || recovery?.resumeFromHistoryIfUnstarted == true
         let resumeLookup: Task<(position: TimeInterval, duration: TimeInterval)?, Never>? =
             shouldLoadSavedProgress ? Task {
@@ -319,8 +313,7 @@ extension PlayerStateManager {
 
             switch readiness {
             case .ready:
-                // A ready KVO event and a terminal failure can arrive before this task resumes.
-                // Never bless an item that has already failed or been replaced.
+                // Never accept an item that already failed or was replaced.
                 guard player.currentItem === item, item.status == .readyToPlay else {
                     log.notice("resolveAndPlay: candidate changed before acceptance strategy=\(candidate.strategy.rawValue, privacy: .public)")
                     break
@@ -355,8 +348,6 @@ extension PlayerStateManager {
                     log.info("resolveAndPlay: recovered with candidate=\(candidate.strategy.rawValue, privacy: .public)")
                     return
                 }
-                // `total` still measures resolve → `.readyToPlay`, unchanged, so the number stays
-                // comparable with builds that played only after this point.
                 log.info("resolveAndPlay: accepted candidate=\(candidate.strategy.rawValue, privacy: .public) total=\(Date().timeIntervalSince(resolutionStartedAt), privacy: .public)s")
                 captionTracks = candidate.captionTracks
                 acceptedStreamItem = item
@@ -364,8 +355,6 @@ extension PlayerStateManager {
                 loadState = .readyToPlay
                 if let title = candidate.originalTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !title.isEmpty, let current = currentVideo, current.title != title {
-                    // The winning resolver already fetched this title alongside the stream.
-                    // Updating presentation/history here costs no additional network request.
                     enrichCurrentVideo(with: current.replacingTitle(with: title))
                 }
                 if let nativeStoryboard = candidate.storyboard {

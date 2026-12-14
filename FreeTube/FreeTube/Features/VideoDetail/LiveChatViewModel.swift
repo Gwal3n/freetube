@@ -1,11 +1,7 @@
 import Foundation
 import Observation
 
-/// Read-only live chat for one video. Messages and continuation survive sheet dismiss; polling
-/// pauses while closed and resumes without a full bootstrap when reopened.
-///
-/// Poll batches are revealed one message at a time using the same delay curve YouTube.js /
-/// FreeTube desktop use (`SmoothedQueue`), so the list looks continuous instead of hang-then-burst.
+/// Read-only live chat for one video. Poll batches are revealed one message at a time.
 @available(iOS 17.0, *)
 @MainActor
 @Observable

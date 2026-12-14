@@ -12,9 +12,7 @@ final class DownloadMetadataWriter {
         let thumbnail = await thumbnailData(url: video.thumbnailURL)
         let thumbnailSize = thumbnail.map { "\($0.count)B" } ?? "nil"
         log.debug("persistDownloaded(\(video.id, privacy: .public)) thumb=\(thumbnailSize, privacy: .public) size=\(size, privacy: .public)")
-        // Xattr metadata travels with the file; DownloadsStore compresses the artwork and
-        // notifies the Downloads tab after writing it. A folder picked in the download sheet
-        // applies once, to the file this download produced.
+        // A folder picked in the download sheet applies once, to the file this download produced.
         let folder = DownloadFolderStore.shared.pendingFolder(for: video.id)
         await DownloadsStore.shared.write(
             videoID: video.id,

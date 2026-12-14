@@ -36,7 +36,6 @@ final class DownloadsViewModel {
         }
     }
 
-    /// Cancel a transfer-queue row by its download task ID.
     func cancel(_ snapshot: DownloadTaskSnapshot) {
         manager.cancel(taskID: snapshot.id)
     }

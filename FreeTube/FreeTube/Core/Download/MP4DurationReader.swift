@@ -1,11 +1,7 @@
 import Foundation
 
-/// Reads a downloaded stream's length from its MP4 boxes.
-///
-/// AVFoundation reports a doubled duration for some adaptive DASH files while their samples end at
-/// the real length, so the length comes from the structure the way NewPipe reads it: a fragmented
-/// file ends with its last `tfdt` decode time plus the durations of the samples after it, and a
-/// plain file reports its length in `mvhd`.
+/// Reads a downloaded stream's length from its MP4 boxes, correcting AVFoundation's doubled
+/// duration for some adaptive DASH files.
 nonisolated enum MP4DurationReader {
     /// Seconds, or nil when the boxes cannot be read.
     static func seconds(of url: URL) -> Double? {

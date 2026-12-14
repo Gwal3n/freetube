@@ -30,8 +30,7 @@ struct SearchContent: View {
     @AppStorage("incognitoHideWatchProgress") private var incognitoHideWatchProgress = true
     @AppStorage("recentChannelsJSON") private var recentChannelsJSON = "[]"
     @AppStorage("autoLoadMoreSearchItems") private var autoLoadMoreSearchItems = true
-    /// Shared with Feed so Search and subscription browsing keep the same density and avatar
-    /// chrome. The browsing settings toggles write these same keys.
+    /// Shared with Feed: same density and avatar keys.
     @AppStorage("largeSubscriptionFeedThumbnails") private var largeVideoThumbnails = false
     @AppStorage("showFeedChannelAvatars") private var showChannelAvatars = true
     @State private var blocklist = VideoBlocklist.shared
@@ -76,9 +75,7 @@ struct SearchContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Swapping between suggestions, results, and history is a content replacement. Without
-        // this, it inherits the search bar's presentation animation and cross-fades and slides
-        // whole Lists on top of the system's own transition.
+        // Content replacement, so the search bar's presentation transition does not apply.
         .transaction(value: contentPhase) { $0.animation = nil }
         .transaction(value: isSearching) { $0.animation = nil }
         .onChange(of: model.submittedQuery) { _, _ in
@@ -237,8 +234,6 @@ struct SearchContent: View {
         }
     }
 
-    /// Channel and playlist rows take the compact video thumbnail's height, centered, so mixed
-    /// results share one rhythm. Large thumbnail cards are far taller and keep their own rows.
     private var mixedResultRowHeight: CGFloat? {
         largeVideoThumbnails ? nil : MediaStyle.compactVideoThumbnailSize(for: dynamicTypeSize).height
     }
@@ -411,8 +406,7 @@ struct SearchContent: View {
                     try? modelContext.save()
                 }
                 ForEach(searches) { entry in
-                    // Separate plain buttons: a default-styled List row fires every button in it,
-                    // and borderless buttons tint their labels with the accent color.
+                    // Separate plain buttons: a default List row fires every button in it.
                     HStack(spacing: 0) {
                         Button {
                             if isSearching || MacIntegration.isRunningOnMac {
@@ -420,8 +414,6 @@ struct SearchContent: View {
                                 onRunSearch(entry.query)
                                 dismissKeyboard()
                             } else {
-                                // Running from the inactive screen would show results outside the
-                                // active search; fill the field instead and submit from there.
                                 onEditQuery(entry.query)
                             }
                         } label: {
@@ -437,8 +429,7 @@ struct SearchContent: View {
                         }
                         .buttonStyle(.plain)
 
-                        // Filling only differs from running while the field is active; inactive
-                        // rows already fill the field, so a second control would repeat the row.
+                        // Only offered while the field is active.
                         if isSearching || MacIntegration.isRunningOnMac {
                             Button {
                                 model.query = entry.query
@@ -471,9 +462,7 @@ struct SearchContent: View {
         .scrollDismissesKeyboard(.immediately)
     }
 
-    /// Active search hides the navigation title and toolbar, so the results begin with their own
-    /// title, result-type picker, and filter menu. It is the first List row and scrolls away with
-    /// the results; a bar pinned over the List fought its scroll edge.
+    /// First List row; it scrolls away with the results.
     private var resultsHeader: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear
@@ -501,8 +490,7 @@ struct SearchContent: View {
         .listRowSeparator(.hidden)
     }
 
-    /// A quiet subtitle beneath the Search title, styled like Feed's group picker. The label sits
-    /// in a full-width leading frame, so a longer choice never resizes the header row.
+    /// Full-width leading frame, so a longer choice never resizes the header row.
     private var resultTypePicker: some View {
         Menu {
             ForEach(SearchVideoFilters.ResultType.allCases) { option in
@@ -535,7 +523,6 @@ struct SearchContent: View {
         .accessibilityValue(model.videoFilters.resultType.title)
     }
 
-    /// A scrolling section heading with a trailing Clear action.
     private func historyHeading(
         _ title: LocalizedStringKey,
         clearLabel: LocalizedStringKey,
@@ -584,9 +571,7 @@ struct SearchContent: View {
         )
     }
 
-    /// Ends SwiftUI's search presentation as well as resigning the UIKit first responder. Calling
-    /// only `resignFirstResponder` leaves `.searchable(isPresented:)` logically active and pins
-    /// its expanded drawer after the keyboard has gone away.
+    /// Ends the SwiftUI search presentation as well as resigning the responder.
     private func dismissNativeSearch() {
         dismissSearch()
         dismissKeyboard()

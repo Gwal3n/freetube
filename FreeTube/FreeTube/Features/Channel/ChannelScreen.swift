@@ -405,9 +405,6 @@ struct ChannelScreen: View {
         } else {
             LazyVStack(spacing: 10) {
                 ForEach(Array(visibleVideos.enumerated()), id: \.element.id) { index, video in
-                    // No tap suppression needed any more: the enclosing scroll views cancel
-                    // touches in their subviews once a scroll begins, so a swipe can no longer
-                    // arrive here as a tap.
                     VideoRow(
                         video: video,
                         accessory: .actions(offersPlayNext: true),

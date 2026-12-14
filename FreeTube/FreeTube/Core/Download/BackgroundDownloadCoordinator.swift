@@ -24,7 +24,6 @@ final class BackgroundDownloadCoordinator {
         pending = data.flatMap { try? JSONDecoder().decode([BackgroundDownloadRequest].self, from: $0) } ?? []
     }
 
-    /// Register during app launch, before any pending request is submitted.
     func registerBackgroundTasks() {
         guard !isRegistered else { return }
         isRegistered = BGTaskScheduler.shared.register(

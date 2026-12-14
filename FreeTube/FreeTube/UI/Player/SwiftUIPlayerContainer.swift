@@ -11,8 +11,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     @AppStorage("rememberFloatingPlayerPlacement") private var rememberFloatingPlacement = false
     @AppStorage("floatingPlayerWidth") private var savedFloatingWidth = 216.0
     @AppStorage("floatingPlayerCorner") private var savedFloatingCornerRaw = FloatingCorner.bottomTrailing.rawValue
-    /// -1 means the window was snapped to a corner; otherwise this is its proportion of the
-    /// available vertical travel, independent of the current viewport or tab-bar height.
+    /// -1 when snapped to a corner; otherwise its proportion of the vertical travel.
     @AppStorage("floatingPlayerVerticalFraction") private var savedFloatingYFraction = -1.0
 
     let content: Content
@@ -165,9 +164,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                             width: presentedSize.width,
                             height: max(0, presentedSize.height - presentedTopInset)
                         )
-                        // Keep the player's existing viewport and controls below the status
-                        // area, but make its clipping host edge-to-edge. Only the scaled media
-                        // can then extend into that top inset during an upward fullscreen drag.
+                        // Controls stay below the status area; the clip host can go edge-to-edge.
                         .padding(.top, presentedTopInset)
                         .frame(
                             width: presentedSize.width,
@@ -200,12 +197,9 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                         ))
                         .opacity(floatingIsDismissing && floatingShouldFade ? 0 : 1)
                         .zIndex(2)
-                        // The UIKit-backed player stays mounted as its host moves between the
-                        // expanded viewport and the floating window. The mini host is not a
-                        // touch target: only the compact SwiftUI chrome accepts gestures.
+                        // The player stays mounted while its host moves between expanded and mini.
                         .simultaneousGesture(expandedPresentationGesture(in: proxy.size))
-                        // Keep this outermost. Gesture modifiers install hit-test participation;
-                        // disabling the compact video host protects List and Form rows underneath.
+                        // Outermost, so the compact host never blocks List and Form rows.
                         .allowsHitTesting(player.fullScreenPresented)
 
                     FloatingMiniPlayerChrome(
@@ -233,9 +227,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                             && !player.fullScreenPresented && !isLaunchingFromThumbnail
                             && !floatingIsDismissing && !floatingIsStashed)
 
-                    // This cover stays mounted and shares the video's animated position.
-                    // Inserting it only after stashing made its chevron appear at the final
-                    // edge while the existing video was still travelling there.
+                    // Stays mounted so its chevron travels with the video.
                     FloatingMiniPlayerStashOverlay(
                         isLeading: floatingCorner.isLeading,
                         size: floatingSize
@@ -290,13 +282,10 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 if rememberFloatingPlacement { floatingRestingY = nil }
             }
         }
-        // Keep the tab shell's geometry identical in expanded, mini, and dismissed states. Only
-        // FullScreenPlayer itself is inset below the portrait status area.
+        // Only FullScreenPlayer is inset below the portrait status area.
         .ignoresSafeArea()
         .onChange(of: player.playerExpansionRequest) { _, _ in
-            // Feed/Search selections and first playback launches arrive here instead of mutating
-            // `fullScreenPresented` behind the container's back. Use the exact same coordinated
-            // path as a direct tap on the miniplayer.
+            // Same coordinated path as a mini-player tap.
             guard player.miniPlayerVisible, !player.fullScreenPresented else { return }
             expandPlayer()
         }
@@ -312,8 +301,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
         .onChange(of: player.fullScreenPresented) { _, isPresented in
             if isPresented {
                 floatingPinchGeneration &+= 1
-                // Preserve the last side only when the user opted in. Otherwise a new
-                // collapse retains the established bottom-trailing destination.
+                // Keep the last side only for users who opted in.
                 if !rememberFloatingPlacement { floatingCorner = .bottomTrailing }
                 floatingIsStashed = false
                 floatingStashGeneration &+= 1
@@ -479,9 +467,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 if directionWasUndetermined {
                     expandedDragStartedDown = value.translation.height > 0
                     let expandedTopInset = verticalSizeClass == .compact ? 0 : PlayerLayoutMetrics.safeAreaInsets.top
-                    // Strictly above a raised sheet. A fully expanded chapters/live-chat sheet
-                    // reports ~0 uncovered height so its dismiss owns the drag; the grabber sits
-                    // on the sheet top edge and must not count as uncovered video.
+                    // Skip the sheet's grabber, which sits on its top edge.
                     let uncoveredBottom = expandedTopInset + player.expandedPlayerSurfaceHeight
                     let startedOnUncoveredVideo = value.startLocation.y >= expandedTopInset
                         && value.startLocation.y < uncoveredBottom - 12
@@ -491,8 +477,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 }
                 guard expandedDragStartedDown, expandedDragCanCollapse else { return }
                 player.playerPresentationGestureActive = true
-                // A small amount of initial resistance preserves the pleasant top-edge rubber
-                // band before the whole player begins following the finger.
+                // Small resistance keeps the top-edge rubber band.
                 presentationTranslation = max(0, value.translation.height - 12)
             }
             .onEnded { value in
@@ -512,8 +497,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     presentationTranslation = 0
                     return
                 }
-                // The finger's last direction wins. A quick upward reversal must not commit a
-                // collapse merely because the sheet is still past its downward distance mark.
+                // The last direction wins: an upward reversal must not collapse.
                 let isReversingUpward = value.velocity.height < -180
                 let shouldCollapse = !isReversingUpward && (
                     presentationTranslation > 110
@@ -539,9 +523,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             return
         }
         let travel = collapseTravel(in: size)
-        // Drive the spring for visuals, but finish on a deadline — not `.logicallyComplete`.
-        // When a channel-preview sheet was dismissing at the same time, that completion could
-        // stall for many seconds while `fullScreenPresented` stayed true and navigation waited.
+        // Finish on a deadline: a dismissing sheet can stall the spring.
         withAnimation(.spring(duration: 0.42, bounce: 0.08)) {
             presentationTranslation = travel
         }
@@ -551,8 +533,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 presentationTranslation = 0
                 return
             }
-            // At progress 1 the live video already has the floating window's exact frame.
-            // Swap the presentation mode without a second animation or a return to full size.
+            // The video already sits at the floating window's frame.
             withTransaction(Transaction(animation: nil)) {
                 player.fullScreenPresented = false
                 presentationTranslation = 0
@@ -568,8 +549,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                       !floatingPinchSuppressesDrag, !floatingIsStashed else { return }
                 floatingGestureActive = true
                 floatingActionsSuppressed = true
-                // Keep the drag one-to-one even below the tab bar. Resting positions are
-                // clamped on release, while a deliberate outward drag can still dismiss.
+                // One-to-one while dragging; resting positions clamp on release.
                 floatingDragTranslation = value.translation
             }
             .onEnded { value in
@@ -591,9 +571,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     ? -value.translation.height : value.translation.height
                 let outwardVelocity = floatingCorner.isTop
                     ? -value.velocity.height : value.velocity.height
-                // Dismiss once the window is pulled past its resting band, or flicked that way.
-                // The previous edge/velocity bars required ~a full mini-player height of travel
-                // or a very hard fling, which made dismissal feel sticky.
+                // Dismiss past the resting band or with a flick.
                 let dismissYBounds = floatingYBounds(
                     in: size,
                     window: window,
@@ -748,12 +726,10 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     }
 
     private func expandPlayer() {
-        // Timeline-driven captions can otherwise appear at their final screen position before
-        // the mini-to-full player host has completed its upward handoff.
+        // Delay the caption until the host finishes its handoff.
         captionPresentationReady = false
         chromePresentationReady = false
-        // Hide the corner buttons before their floating origin is reset. Otherwise SwiftUI can
-        // paint one frame of those buttons at the default bottom-right corner during expansion.
+        // Hide the corner buttons before their floating origin resets.
         withTransaction(Transaction(animation: nil)) {
             floatingChromeHiddenForExpansion = true
         }
@@ -896,8 +872,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     }
 
     private func finishFloatingDismissal() {
-        // The close fade has already finished. Remove the renderer without another insertion/
-        // removal transition; otherwise its reset to an empty AVPlayer can flash black.
+        // Skip the removal transition; the renderer is already hidden.
         withTransaction(Transaction(animation: nil)) {
             player.dismiss()
         }

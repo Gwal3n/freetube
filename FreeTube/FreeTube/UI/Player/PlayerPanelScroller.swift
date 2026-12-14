@@ -1,12 +1,7 @@
 import SwiftUI
 
-/// The expanded player owns the single scroll view that hosts the comment tree. The tree knows
-/// which comment a folded branch collapses into, but not how to reach that row in the panel's
-/// scroll view, so the panel publishes its controls here.
-///
-/// Keeping this as a reference type matters: the panel body re-evaluates while its content
-/// offset moves, and a fresh closure in the environment on every pass would invalidate the
-/// whole comment tree during an ordinary scroll.
+/// Publishes the panel's scroll controls to the comment tree. A class keeps its closures stable
+/// while the panel body re-evaluates.
 @available(iOS 17.0, *)
 final class PlayerPanelScroller {
     /// Jump to a named scroll target. Used where an exact pixel offset is unavailable (iOS 17).

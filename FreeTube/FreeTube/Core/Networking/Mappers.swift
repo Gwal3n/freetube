@@ -40,9 +40,7 @@ nonisolated enum Mappers {
         )
     }
 
-    /// Classic renderers set `memberOnly` from `BADGE_STYLE_TYPE_MEMBERS_ONLY`. Channel lockups
-    /// often omit that flag; YouTubeKit then parks the lone relative-date metadata part in
-    /// `viewCount` (e.g. "1 day ago"), which is how those rows used to show up as "1 view".
+    /// Channel lockups often omit the member-only flag and park the relative age in `viewCount`.
     static func isMembersOnlyListing(_ yt: YTVideo) -> Bool {
         if yt.memberOnly == true { return true }
         guard let views = yt.viewCount?.trimmingCharacters(in: .whitespacesAndNewlines),

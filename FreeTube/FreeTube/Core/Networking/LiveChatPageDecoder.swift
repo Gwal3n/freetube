@@ -36,7 +36,6 @@ nonisolated enum LiveChatPageDecoder {
         if let item = value(action, "addLiveChatTickerItemAction", "item") {
             if let message = message(from: item) { return [message] }
         }
-        // Replay / batch wrappers.
         let replay = array(action, "replayChatItemAction", "actions")
         return replay.flatMap(messages(fromAction:))
     }

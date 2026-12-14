@@ -51,7 +51,6 @@ final class PlayerSponsorBlockCoordinator {
         }
     }
 
-    /// Install skip boundaries and return the chapter/notice candidates for the current playhead.
     func installSegments(
         _ segments: [SponsorBlockSegment],
         on player: AVQueuePlayer,
@@ -191,7 +190,7 @@ final class PlayerSponsorBlockCoordinator {
         }
     }
 
-    /// Claim the skip once and preserve the viewer's actual entry point for Undo.
+    /// Preserves the viewer's entry point for Undo.
     func claimSkip(
         for segment: SponsorBlockSegment,
         enteredAt currentTime: TimeInterval,

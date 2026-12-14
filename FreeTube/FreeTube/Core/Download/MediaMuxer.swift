@@ -1,10 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Combines downloaded tracks without re-encoding.
-///
-/// Every result is checked against its sources: an export can finish while reporting a wrong
-/// length (fragmented MP4 timestamps), and a mismatch reports failure.
+/// Combines downloaded tracks without re-encoding and checks each result against its sources.
 @available(iOS 17.0, *)
 nonisolated enum MediaMuxer {
     private static let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
@@ -64,7 +61,6 @@ nonisolated enum MediaMuxer {
         }
     }
 
-    /// Audio into an MP4 container, for audio-only downloads.
     static func audioOnly(_ source: URL, into destination: URL) async -> Bool {
         let composition = AVMutableComposition()
         do {

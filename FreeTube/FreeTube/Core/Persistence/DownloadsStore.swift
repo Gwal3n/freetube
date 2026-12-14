@@ -187,8 +187,7 @@ final class DownloadsStore {
         }.value
     }
 
-    /// Delete the underlying mp4 (the xattr goes with it). Posts a change notification so
-    /// other observers (`DownloadsScreen`) refresh.
+    /// Deletes the file and posts `didChange`.
     func delete(at fileURL: URL) {
         do {
             try FileManager.default.removeItem(at: fileURL)
@@ -368,7 +367,6 @@ struct DownloadEntry: Identifiable, Sendable {
     var videoID: String { metadata?.videoID ?? fileURL.deletingPathExtension().lastPathComponent }
     var folder: String? { metadata?.folder }
 
-    /// Date used for the newest-first sort. Prefer metadata when available (matches the
-    /// previous SwiftData behavior), fall back to file modification time for orphans.
+    /// Newest-first sort date; metadata first, file age for orphans.
     nonisolated var sortDate: Date { metadata?.downloadedAt ?? modifiedAt }
 }

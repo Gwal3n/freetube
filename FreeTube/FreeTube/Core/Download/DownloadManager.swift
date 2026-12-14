@@ -126,7 +126,7 @@ final class DownloadManager {
         return try await task.value
     }
 
-    /// Deletes the local file and SwiftData row; `context` retained for call-site compatibility.
+    /// Deletes the local file.
     func deleteDownloaded(videoID: String, context: ModelContext) {
         let url = Self.fileURL(for: videoID)
         DownloadsStore.shared.delete(at: url)
@@ -314,8 +314,7 @@ final class DownloadManager {
         } catch {
             try? FileManager.default.removeItem(at: destination)
             if Task.isCancelled { throw CancellationError() }
-            // Only the mux failed: the streams are already on disk, and re-downloading them cannot
-            // change the result, so report the failure instead of starting over.
+            // The streams are on disk; a failed mux is reported rather than re-downloaded.
             if phaseByVideoID[video.id] == "muxing" {
                 log.error("native-download[\(video.id, privacy: .public)] mux failed: \(String(describing: error), privacy: .public)")
                 throw DownloadFailure.wrapping(error)
@@ -608,8 +607,7 @@ final class DownloadManager {
                 try? FileManager.default.removeItem(at: temporaryVideo)
                 try? FileManager.default.removeItem(at: temporaryAudio)
             }
-            // Both lengths are known before either transfer starts, so the bar follows the bytes
-            // of both tracks instead of restating at the audio.
+            // Both lengths are known, so the bar follows bytes across both tracks.
             let videoBytes = declaredBytes(of: source.url)
             let audioBytes = declaredBytes(of: audioURL)
             let transferBytes: Int64? = if let videoBytes, let audioBytes { videoBytes + audioBytes } else { nil }

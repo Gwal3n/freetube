@@ -8,9 +8,6 @@ struct DownloadsScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppNavigationRouter.self) private var navigationRouter
     @State private var model = DownloadsViewModel()
-    /// File-system + xattr backed downloads list. Replaces the SwiftData `@Query` —
-    /// the store rebuilds `entries` from the Documents root on launch and after every
-    /// `DownloadsStore.didChange` notification (posted by the download writers).
     @State private var store = DownloadsStore.shared
     @State private var blocklist = VideoBlocklist.shared
     @State private var playlistDownloads = PlaylistDownloadCoordinator.shared
@@ -32,7 +29,6 @@ struct DownloadsScreen: View {
     /// The file sheet a row asked for: "Open in…" or "Save to Files".
     @State private var activeDownloadSheet: DownloadSheet?
     @State private var showsPhotosSavedNotice = false
-    /// Folder the list is showing, or nil at the top level.
     @State private var selectedFolder: String?
     /// Download the folder picker is open for, or nil while it is closed.
     @State private var moveItem: SavedItem?
@@ -43,8 +39,6 @@ struct DownloadsScreen: View {
     @State private var renamingFolder: String?
     @State private var pendingFolderDeletion: String?
 
-    /// What the user can sort by. `duration` reads each file's AVAsset at row-build time —
-    /// inexpensive because we already cached it once per launch.
     enum SortBy: String, CaseIterable, Identifiable {
         case date = "Date downloaded"
         case title = "Title"
@@ -62,7 +56,6 @@ struct DownloadsScreen: View {
         }
     }
 
-    /// Active in-flight downloads.
     private var inProgress: [DownloadTaskSnapshot] {
         model.manager.activeTasks.filter { snapshot in
             guard !blocklist.blocks(title: snapshot.title, channelID: nil, channelName: nil) else { return false }
@@ -75,9 +68,6 @@ struct DownloadsScreen: View {
         }
     }
 
-    /// File-system + xattr backed list. `DownloadsStore.entries` already includes both
-    /// "tracked" rows (file has our metadata xattr) and "orphan" rows (file present but no
-    /// xattr — surfaces with filename-as-title). We just map and apply the user's sort.
     private var savedItems: [SavedItem] {
         sortItems(store.entries
             .filter { entry in
@@ -649,8 +639,6 @@ struct DownloadsScreen: View {
         }
     }
 
-    /// Top-of-screen action bar in selection mode. Two glass-style pill buttons: Select all on the
-    /// left, Delete on the right. The selected count lives in the nav title as a subtitle.
     @ViewBuilder
     private var selectionActionBar: some View {
         HStack(spacing: 12) {
@@ -682,9 +670,6 @@ struct DownloadsScreen: View {
         .padding(.vertical, 8)
     }
 
-    /// Pill button with a translucent material backdrop — the closest we get to iOS 18's `.glassEffect`
-    /// while still supporting iOS 17. Destructive buttons get a red tint, neutral buttons inherit
-    /// the accent color.
     @ViewBuilder
     private func glassButton(title: String, systemImage: String, role: ButtonRole?, action: @escaping () -> Void) -> some View {
         Button(role: role, action: action) {
@@ -741,8 +726,7 @@ struct DownloadsScreen: View {
     }
 
     private func deleteSavedItem(_ item: SavedItem) {
-        // `DownloadsStore.delete` removes the file (xattrs go with it) and posts the
-        // change notification so the store reloads. No SwiftData row to delete.
+        // Posts `didChange`, so every list reloads.
         DownloadsStore.shared.delete(at: item.fileURL)
         selectedIDs.remove(item.id)
     }
@@ -760,10 +744,7 @@ struct DownloadsScreen: View {
 
     private func playLocal(_ item: SavedItem) {
         if item.isFromURL {
-            // URL-fetched items don't have a YouTube `videoID` the resolver could use, and
-            // the file's already on disk — `loadLocalFile` plays it directly without going
-            // through `ensureDownloaded`. The synthetic Video built inside that method
-            // gives the mini-player/popup chrome everything it needs.
+            // URL files play straight from disk.
             player.loadLocalFile(
                 at: item.fileURL,
                 title: item.title,

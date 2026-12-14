@@ -147,7 +147,6 @@ extension PlayerStateManager {
         presentPendingSponsorBlockAskIfNeeded()
     }
 
-    /// Clears cached segment responses without changing the currently playing video's markers.
     func clearSponsorBlockCache() {
         sponsorBlockCoordinator.clearCache()
     }

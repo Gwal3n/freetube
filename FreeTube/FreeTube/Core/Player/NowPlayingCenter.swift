@@ -49,8 +49,7 @@ enum NowPlayingCenter {
             }
         }
 
-        // Periodic playback ticks copy only the small cached dictionary and change transport
-        // values. In particular, they no longer allocate a new MPMediaItemArtwork every 0.5s.
+        // Playback ticks copy the cached dictionary and change transport values.
         var info = cachedBaseInfo
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
         info[MPNowPlayingInfoPropertyPlaybackRate] = rate

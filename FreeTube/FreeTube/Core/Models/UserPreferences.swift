@@ -166,8 +166,7 @@ struct UserPreferences {
 
     init() {
         let defaults = UserDefaults.standard
-        // Channel visits previously followed the search-history switch. Preserve an existing
-        // opt-out when introducing their independent setting.
+        // Seed the independent channel setting from the old shared switch.
         if defaults.object(forKey: "saveRecentChannels") == nil {
             defaults.set(defaults.object(forKey: "saveSearchHistory") as? Bool ?? true,
                          forKey: "saveRecentChannels")

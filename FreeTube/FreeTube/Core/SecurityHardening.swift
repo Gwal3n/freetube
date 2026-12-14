@@ -41,8 +41,7 @@ nonisolated enum SecurityHardening {
         }
     }
 
-    /// Account login is no longer part of FreeTube. Remove credentials left in the Keychain by
-    /// older builds so an upgrade cannot silently resume an authenticated YouTube session.
+    /// Removes account credentials left in the Keychain by older builds.
     private static func removeLegacyAccountCredentials() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

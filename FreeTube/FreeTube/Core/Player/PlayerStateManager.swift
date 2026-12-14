@@ -35,19 +35,16 @@ final class PlayerStateManager {
     /// True from a new video's load until its saved resume position is applied (or skipped).
     @ObservationIgnored var holdsSponsorBlockAskForResume = false
     var isPlaying: Bool = false
-    /// True only when the current item reached its natural end and no automatic transition has
-    /// replaced it. Drives replay chrome and lets a backward seek resume from the chosen point.
+    /// True only when the current item reached its natural end and no automatic transition
+    /// replaced it.
     var hasEnded: Bool = false
     var elapsed: TimeInterval = 0
     var duration: TimeInterval = 0
-    /// Actual loaded ranges can be discontinuous, especially for HLS. Keep each range separate
-    /// so the timeline never suggests that an unbuffered gap is ready to play.
+    /// Loaded ranges; HLS can leave gaps, so keep each range separate.
     var bufferedRanges: [ClosedRange<TimeInterval>] = []
-    /// The newest contiguous DVR window offered by the current live AVPlayerItem. Unlike a
-    /// video's duration, this range moves forward as the broadcast advances.
+    /// The current live item's newest contiguous DVR window; it moves as the broadcast advances.
     var liveSeekableRange: ClosedRange<TimeInterval>?
-    /// Native frame stepping is not available for every item, notably some HLS streams. Ready
-    /// on-demand video still offers a fine-seek fallback rather than hiding the control.
+    /// Some HLS items cannot step frames; ready on-demand video falls back to fine seeking.
     var canStepFrameBackward: Bool {
         guard case .readyToPlay = loadState,
               currentVideo?.isLive != true,
@@ -68,7 +65,7 @@ final class PlayerStateManager {
         return (pendingSeekTarget ?? elapsed) < duration
     }
     var playbackRate: Double
-    /// Actual requested transport rate, capped at 2x until a ready item supports fast-forward.
+    /// Requested transport rate, capped until a ready item supports fast-forward.
     var effectivePlaybackRate: Double
     var isPreparingFastPlayback = false
     var fastPlaybackPreparation: FastPlaybackLocalFileService.ProgressUpdate?
@@ -85,59 +82,45 @@ final class PlayerStateManager {
     /// True when displayed chapters come from SponsorBlock community submissions.
     var usesCommunityChapters = false
     var storyboard: VideoStoryboard?
-    /// Source tracks from the accepted playback response; signed URLs remain memory-only.
     var captionTracks: [VideoCaptionTrack] = []
     private(set) var commentsCountText: String?
     var isLoadingMoreRecommendations: Bool { recommendations.isLoadingMore }
     var activePlaylist: Playlist? { playlistContext.playlist }
     var activePlaylistOrigin: PlaylistPlaybackOrigin? { playlistContext.origin }
-    /// Increments for each actual video load so late History playlist lookups cannot attach to a
-    /// different playback, even if the user opens the same video again from another surface.
+    /// Increments per video load so late async results cannot attach to another playback.
     private(set) var playbackSessionID = 0
     var isLoadingMorePlaylistVideos: Bool { playlistContext.isLoadingMore }
     var playlistRecommendations: [Video] { recommendations.playlistItems }
-    /// Explicit user choices are independent from disposable recommendations and playlists.
     var manualQueue: [Video] { manualQueueController.items }
     var queueNotice: PlayerManualQueueController.Notice? { manualQueueController.notice }
     /// Display-correct dimensions reported by AVPlayerItem after its tracks become ready.
     var videoPresentationSize: CGSize = .zero
-    /// Monotonic request consumed by PlayerSurface to end an existing automatic PiP session when
-    /// the user explicitly reopens the expanded player.
+    /// Consumed by PlayerSurface to end an automatic PiP session.
     private(set) var pipDismissalRequest = 0
-    /// Monotonic request consumed by `SwiftUIPlayerContainer`. Playback commands request an
-    /// expansion instead of setting presentation state directly, giving the container a chance to
-    /// stage its SwiftUI artwork before the UIKit video surface begins moving.
+    /// Consumed by `SwiftUIPlayerContainer` to expand after staging its artwork.
     var playerExpansionRequest = 0
-    /// Allows the fixed collapse control to use the container's video-only shrinking transition.
+    /// Consumed by the container for its video-only collapse transition.
     var playerCollapseRequest = 0
     @ObservationIgnored var pendingCollapseCompletion: (sessionID: Int, action: () -> Void)?
-    /// Width of the in-app floating video; optionally restored between launches. The view
-    /// constrains it to the current viewport.
+    /// Width of the in-app floating video; optionally restored between launches.
     var floatingMiniPlayerWidth: CGFloat = 216
-    /// The visible thumbnail that initiated the next explicit expansion, in screen coordinates.
-    /// This is presentation-only state; it never changes playback or persists with a video.
+    /// Screen-space frame of the thumbnail that started the expansion.
     var launchSourceFrame: CGRect?
     @ObservationIgnored var pendingLaunchSource: (videoID: String, frame: CGRect)?
     var miniPlayerVisible: Bool = false
     var fullScreenPresented: Bool = false
-    /// Shared with the SwiftUI presentation container so its global drag pauses while a panel
-    /// owns vertical gestures.
+    /// While set, the container's global drag pauses for a panel's vertical gestures.
     var activePanel: PlayerPanel?
     /// The one sheet the expanded player is showing. Presented by `FullScreenPlayer`.
     var activeSheet: PlayerSheet?
-    /// Current bottom edge of the *visible* video surface in expanded-player coordinates. A
-    /// raised playlist panel can cover part of the video; its scroll must never collapse the
-    /// player even when the gesture begins within the video's original frame.
+    /// Bottom edge of the visible video surface in expanded-player coordinates.
     var expandedPlayerSurfaceHeight: CGFloat = 0
     var playerPanelAtTop: Bool = true
-    /// Disabled while the in-place portrait fullscreen mode owns the entire viewport.
+    /// Disabled while in-place portrait fullscreen owns the whole viewport.
     var playerPresentationGestureEnabled: Bool = true
-    /// Only in-place portrait fullscreen may extend the player into the status-bar area.
-    /// Playlist browsing must keep the normal inset.
+    /// In-place portrait fullscreen, which extends the player under the status bar.
     var portraitPlayerFullscreenActive: Bool = false
-    /// True only after the outer SwiftUI container has accepted a downward collapse drag. The
-    /// details ScrollView pauses for that gesture so its rubber band cannot move metadata faster
-    /// than the player surface that contains it.
+    /// True after the container accepted a downward collapse drag.
     var playerPresentationGestureActive: Bool = false
     /// The video surface owns the touch while hold-for-speed is active.
     var playerHoldGestureActive: Bool = false
@@ -173,10 +156,8 @@ final class PlayerStateManager {
 
     // MARK: - AVPlayer
 
-    /// `AVQueuePlayer` to unlock `advanceToNextItem()` and queue introspection for future preload.
-    /// IMPORTANT: don't use `replaceCurrentItem(with:)` to load tracks — it's a no-op on
-    /// `AVQueuePlayer` when the internal queue is empty (which is our usual state). Use the
-    /// `removeAllItems()` + `insert(_:after:)` pattern via `swap(to:)` below.
+    /// `AVQueuePlayer` so the queue can preload items. Load via `swap(to:)`:
+    /// `replaceCurrentItem` is a no-op on an empty queue.
     let player = AVQueuePlayer()
 
     // MARK: - Collaborators
@@ -194,7 +175,7 @@ final class PlayerStateManager {
     let preferences: UserPreferences
     let log = AppLog(subsystem: "com.leshko.freetube", category: "PlayerStateManager")
 
-    /// False for curated Play all / Shuffle all; true for standalone loads that auto-fill Up Next.
+    /// False for curated queues; true for standalone loads that auto-fill Up Next.
     var queueAcceptsRecommendations = true
 
     var playbackHistory = PlayerPlaybackHistory()
@@ -212,15 +193,14 @@ final class PlayerStateManager {
     var acceptedStreamStrategy: PlaybackStrategy?
     /// One post-start recovery pass per video.
     var didAttemptPlaybackRecovery = false
-    /// Transport intent; survives AVPlayer pausing a failed item independently of `isPlaying`.
+    /// Transport intent, independent of AVPlayer pausing a failed item.
     var wantsPlayback = false
 
     var itemLoadStartedAt: Date?
     let itemDiagnostics = PlayerItemDiagnostics()
     @ObservationIgnored var fastPlayback = PlayerFastPlaybackState()
     var pendingSeekTarget: TimeInterval?
-    /// The active video track's observed cadence, retained across pause. HLS does not always
-    /// expose a track, so fine seeking falls back to a conservative 30 fps estimate.
+    /// The active track's cadence; HLS may not expose one, so seeking assumes 30 fps.
     @ObservationIgnored var observedFrameRate: (item: AVPlayerItem, fps: Double)?
     var seekRequestID = 0
     var audioModeSwitchGeneration = 0
@@ -255,20 +235,17 @@ final class PlayerStateManager {
             self.floatingMiniPlayerWidth = savedWidth.isFinite
                 ? min(420, max(120, CGFloat(savedWidth))) : 216
         }
-        // Keep the finished item for replay; we advance the queue ourselves.
+        // Keep the ended item for replay; the queue advances manually.
         player.actionAtItemEnd = .pause
-        // Avoid auto-picking HLS captions with no in-app caption UI.
+        // No automatic HLS caption selection.
         player.appliesMediaSelectionCriteriaAutomatically = false
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-        // Required for optimistic `play()` before readiness; `false` drops the rate request.
+        // Required for calling `play()` before readiness.
         player.automaticallyWaitsToMinimizeStalling = true
-        // Don't start unknown HLS items at a persisted >2x rate.
         player.defaultRate = Float(effectivePlaybackRate)
         installObservers()
     }
 
-    /// Tear-down hook for tests / app lifecycle. Call before releasing the manager. We avoid `deinit`
-    /// here so we don't have to reach into main-actor-isolated state from a nonisolated context.
     func tearDownObservers() {
         resetFastPlaybackState()
         setSleepTimer(.off)
@@ -312,13 +289,9 @@ final class PlayerStateManager {
         didAttemptPlaybackRecovery = false
         resetFastPlaybackState()
         if sleepTimerOption == .endOfVideo { setSleepTimer(.off) }
-        // Link downloads are independent of the YouTube quality preference. An audio file keeps
-        // its artwork visible; a video file keeps its actual frames visible.
+        // Local files pick audio mode by extension.
         playbackQuality = ["m4a", "mp3", "aac", "opus", "ogg", "wav", "flac"]
             .contains(fileURL.pathExtension.lowercased()) ? .audioOnly : .auto
-        // A YouTube resolution still in flight would otherwise keep testing candidates against a
-        // player we're about to hand a local file, and its readiness wait would sit out its full
-        // timeout. Cancelling settles that wait immediately.
         resolutionTask?.cancel()
         audioModeSwitchTask?.cancel()
         audioModeSwitchGeneration &+= 1
@@ -340,9 +313,7 @@ final class PlayerStateManager {
         if isPlaying { pause() }
         if !player.items().isEmpty { player.removeAllItems() }
 
-        // Synthetic Video so the existing mini-player + FullScreenPlayer chrome (which read
-        // `currentVideo` everywhere) work without conditional branches. Channel name reuses
-        // the extractor ("YouTube", "Vimeo", …) — closest analogue for arbitrary URLs.
+        // Synthetic Video so the existing player chrome works for arbitrary files.
         let synthetic = Video(
             id: "fetch-" + UUID().uuidString,
             title: title,
@@ -358,9 +329,7 @@ final class PlayerStateManager {
             isShort: false
         )
         currentVideo = synthetic
-        // Bypass the queue's YouTube-related tracking — URL files don't participate in the
-        // recommendation chain. setCurrent appends to the queue dataset for upcoming-up UI;
-        // we just zero it for arbitrary files.
+        // URL files stay out of the recommendation queue.
         queueAcceptsRecommendations = false
         presentPlayer(for: synthetic.id, expanded: true)
         elapsed = 0
@@ -393,7 +362,7 @@ final class PlayerStateManager {
         log.info("load(\(video.id, privacy: .public)) autoplay=\(autoplay, privacy: .public) skipRecs=\(skipRecommendations, privacy: .public)")
         if localFileURL == nil, currentVideo?.id == video.id {
             if case .failed = loadState {
-                // A deliberate second tap retries a failed resolution.
+                // A second tap retries a failed resolution.
             } else {
                 log.info("load: current video selected again; expanding without restarting playback")
                 if expandPlayer {
@@ -409,8 +378,7 @@ final class PlayerStateManager {
         resetFastPlaybackState()
         log.info("Playback speed for new video: default=\(self.playbackRate, privacy: .public)x")
         if sleepTimerOption == .endOfVideo { setSleepTimer(.off) }
-        // Settings can change while the player is alive. Adopt that choice for the next video,
-        // without disturbing the stream currently playing when the preference changes.
+        // Adopt a quality changed in Settings for the next video.
         let preferredQuality = preferences.preferredQuality
         if playbackQuality != preferredQuality {
             playbackQuality = preferredQuality
@@ -429,8 +397,7 @@ final class PlayerStateManager {
         holdsSponsorBlockAskForResume = true
         clearChapterState()
         clearLiveChatSession()
-        // Prefetch caches the first comments page for the session; drop it on each open so
-        // expanding Comments is not stuck on an earlier snapshot of the thread.
+        // Prefetched comments belong to the previous video.
         VideoContentPrefetchStore.shared.invalidateComments(for: video.id)
         storyboard = nil
         captionTracks = []
@@ -453,9 +420,7 @@ final class PlayerStateManager {
             playlistContext.clear()
             recommendations.clearPlaylistItems()
         }
-        // Pause and tear down anything currently playing. Otherwise we'd keep streaming audio from
-        // the previous video while the new one's file is downloading — which is what the user kept
-        // hearing when they tapped "next" mid-download.
+        // Stop the previous video so its audio does not continue during the new download.
         if isPlaying {
             log.info("load: pausing current playback before resolving new video")
             pause()
@@ -467,8 +432,7 @@ final class PlayerStateManager {
         }
         currentVideo = video
         watchHistory.reset()
-        // Ordinary playback gets a fresh, bounded recommendation set for each video and retains no
-        // history. Explicit playlist batches keep their curated order and skip recommendations.
+        // Each standalone video gets a fresh recommendation set.
         if skipRecommendations {
             if !isPlaylistInterlude {
                 queue.setCurrent(video)
@@ -485,7 +449,7 @@ final class PlayerStateManager {
         )
         presentPlayer(for: video.id, expanded: expandPlayer)
         loadState = .resolving
-        // Clear transport before the new item installs so a late tick cannot save phantom progress.
+        // Clear transport before the new item installs.
         elapsed = 0
         duration = 0
         observations.clearLoadedTimeRanges()
@@ -506,9 +470,7 @@ final class PlayerStateManager {
         }
     }
 
-    /// Replaces the lightweight metadata used to start direct-URL playback. Stream resolution is
-    /// intentionally left untouched: the ID is already resolving, and metadata must never restart
-    /// or delay that path.
+    /// Replaces metadata without restarting stream resolution.
     func enrichCurrentVideo(with video: Video) {
         guard currentVideo?.id == video.id else { return }
         currentVideo = video
@@ -519,17 +481,12 @@ final class PlayerStateManager {
         updateNowPlaying()
     }
 
-    /// Applies ancillary metadata only while it still belongs to the selected video. Stream
-    /// resolution and the current AVPlayerItem are deliberately untouched.
+    /// Applies ancillary metadata while it still matches the selected video.
     func installVideoDetails(_ info: VideoInfo, for videoID: String) {
         guard let current = currentVideo, current.id == videoID else { return }
-        // Direct links begin with intentionally cheap placeholder metadata. If that first lookup
-        // fails, the shared MoreVideoInfos request still supplies the title and uploader later;
-        // merge those fields without restarting playback or touching the resolved stream.
         if !info.video.title.isEmpty,
            (current.title == "YouTube video" || current.title.isEmpty || current.channelID.isEmpty) {
-            // Browse and /next titles may be translated. Once the playback response supplied
-            // videoDetails.title, a later watch-page details response must not replace it.
+            // Keep the title the playback response supplied.
             let needsTitle = current.title == "YouTube video" || current.title.isEmpty
             enrichCurrentVideo(with: Video(
                 id: current.id,
@@ -547,8 +504,6 @@ final class PlayerStateManager {
                 isShort: current.isShort || info.video.isShort
             ))
         } else if info.video.isLive && !current.isLive {
-            // Search/feed rows do not always carry a live badge. A watch-page count explicitly
-            // marked live can confirm the stream without replacing its already-correct identity.
             enrichCurrentVideo(with: current.markedLive())
         }
         if !info.chapters.isEmpty {
@@ -582,8 +537,7 @@ final class PlayerStateManager {
         applyEffectivePlaybackRate()
         player.play()
         isPlaying = true
-        // A temporary hold must not become the persisted default speed. `play()` begins at the
-        // base rate, so apply the temporary override immediately after that normal start.
+        // `play()` starts at the base rate; apply a temporary hold speed afterwards.
         if fastPlayback.temporaryRate != nil, player.currentItem?.status == .readyToPlay {
             player.rate = Float(effectivePlaybackRate)
         }
@@ -595,8 +549,7 @@ final class PlayerStateManager {
         reconcilePlaybackRate()
     }
 
-    /// A user-requested retry keeps the selected video, queue, active playlist, and presentation.
-    /// It starts a new resolver session, unlike `load(_:)`, which deliberately resets those states.
+    /// Retries resolution for the current video, keeping the queue and presentation.
     func retryFailedPlayback() {
         guard case .failed = loadState,
               let video = currentVideo, !video.id.hasPrefix("fetch-") else { return }
@@ -638,9 +591,7 @@ final class PlayerStateManager {
         persistCurrentPlaybackProgress(force: true)
     }
 
-    /// What play/pause controls should show. While a stream resolves or buffers, AVPlayer has
-    /// nothing to report and `isPlaying` is reset by candidate swaps, so the user's intent wins:
-    /// pausing here stops the optimistic start and the readiness retry from autoplaying.
+    /// The transport intent while a stream resolves or buffers.
     var showsPlayingState: Bool {
         switch loadState {
         case .resolving, .buffering:
@@ -672,8 +623,7 @@ final class PlayerStateManager {
         reconcilePlaybackRate()
     }
 
-    /// Inserts a user-selected search result immediately after the current queue item without
-    /// interrupting playback. The queue remains local and recommendation loading stays unchanged.
+    /// Plays a search result next without interrupting playback.
     func enqueueNext(_ video: Video) {
         guard let currentVideo,
               manualQueueController.enqueueNext(video, currentVideoID: currentVideo.id) else { return }
@@ -685,8 +635,7 @@ final class PlayerStateManager {
         log.info("Added \(video.id, privacy: .public) to manual queue")
     }
 
-    /// Plays an explicit queue choice without turning a playlist interlude into a new standalone
-    /// recommendation session. Both the Next button and a tapped queue row use this path.
+    /// Plays a queue choice, keeping a playlist interlude's position.
     func playManualQueueItem(_ video: Video, expandPlayer: Bool = true) {
         guard manualQueue.contains(where: { $0.id == video.id }) else { return }
         manualQueueController.remove(video.id)
@@ -736,8 +685,7 @@ final class PlayerStateManager {
         log.info("Player muted=\(self.isMuted, privacy: .public)")
     }
 
-    /// Changes this player's loudness relative to the device volume. Unmute when the user
-    /// explicitly raises it; the system output level remains owned by iOS.
+    /// Sets this player's volume; unmutes when raised above zero.
     func setPlaybackVolume(_ volume: Float) {
         let boundedVolume = min(1, max(0, volume))
         player.volume = boundedVolume
@@ -756,9 +704,7 @@ final class PlayerStateManager {
         log.info("Loop current video=\(self.queue.repeatMode == .one, privacy: .public)")
     }
 
-    /// Stops playback once after a duration or at the selected video's natural end. Timed
-    /// choices survive video changes; end-of-video is cancelled when that video is replaced.
-    /// Neither choice survives player dismissal or app relaunch.
+    /// Stops playback after a duration or at the end of the current video.
     func setSleepTimer(_ option: SleepTimerOption) {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
@@ -870,8 +816,7 @@ final class PlayerStateManager {
 
     // MARK: - Resume position
 
-    /// Resumes only meaningful, unfinished progress. A short opening is treated as unwatched, and
-    /// the final 30 seconds are treated as completed so finished videos restart normally.
+    /// Applies unfinished, meaningful progress; the last 30 seconds count as finished.
     func applyStoredResumePosition(
         _ progress: (position: TimeInterval, duration: TimeInterval)?,
         for video: Video
@@ -894,8 +839,7 @@ final class PlayerStateManager {
         )
     }
 
-    /// Writes at most every ten seconds during playback, plus forced lifecycle saves. Duplicate
-    /// pause/dismiss/video-switch calls are suppressed when the position has not advanced.
+    /// Saves progress at most every ten seconds, plus forced saves.
     func persistCurrentPlaybackProgress(force: Bool) {
         let video = currentVideo
         watchHistory.persist(
@@ -917,9 +861,7 @@ final class PlayerStateManager {
         )
     }
 
-    /// A mixable session should not compete for Now Playing while another app is active. When the
-    /// user starts or resumes FreeTube while it is the only audio source, reactivating the same
-    /// mixable configuration and republishing metadata lets it present normal media controls.
+    /// Republish Now Playing when FreeTube is the only audio source.
     private func publishNowPlayingWhenAlone() {
         guard preferences.allowAudioMixing,
               !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
@@ -940,7 +882,7 @@ final class PlayerStateManager {
         PlayerArtworkResolver.retrieveArtwork(for: video) { [weak self, videoID = video.id] image in
             Task { @MainActor in
                 guard let self else { return }
-                // Drop the result if the user switched videos while the fetch was inflight.
+                // Ignore the result if another video started.
                 guard self.currentVideo?.id == videoID else { return }
                 self.currentArtwork = image
                 self.updateNowPlaying()
