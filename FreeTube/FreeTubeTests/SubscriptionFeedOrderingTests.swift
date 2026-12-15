@@ -117,7 +117,8 @@ final class SubscriptionFeedOrderingTests: XCTestCase {
                 isLive: false,
                 isShort: false
             ),
-            sortDate: date
+            sortDate: date,
+            refreshedAt: date
         )
     }
 }

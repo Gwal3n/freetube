@@ -43,7 +43,8 @@ actor PersistenceWriter {
                     isLive: entry.isLive,
                     isShort: false
                 ),
-                sortDate: entry.sortDate
+                sortDate: entry.sortDate,
+                refreshedAt: entry.refreshedAt
             )
         }
     }
@@ -100,6 +101,28 @@ actor PersistenceWriter {
         }
         if !changed.isEmpty { try? modelContext.save() }
         return changed
+    }
+
+    /// Removes one video from the cached feed until its channel is refreshed again.
+    func removeSubscriptionFeedVideo(videoID: String) {
+        let target = videoID
+        let descriptor = FetchDescriptor<SubscriptionFeedEntry>(predicate: #Predicate { $0.videoID == target })
+        guard let entry = try? modelContext.fetch(descriptor).first else { return }
+        modelContext.delete(entry)
+        try? modelContext.save()
+    }
+
+    func restoreSubscriptionFeedVideo(_ snapshot: SubscriptionFeedSnapshot) {
+        let target = snapshot.video.id
+        let descriptor = FetchDescriptor<SubscriptionFeedEntry>(predicate: #Predicate { $0.videoID == target })
+        for entry in (try? modelContext.fetch(descriptor)) ?? [] { modelContext.delete(entry) }
+        modelContext.insert(SubscriptionFeedEntry(
+            video: snapshot.video,
+            channelID: snapshot.video.channelID,
+            sortDate: snapshot.sortDate,
+            refreshedAt: snapshot.refreshedAt
+        ))
+        try? modelContext.save()
     }
 
     func pruneSubscriptionFeed(validChannelIDs: Set<String>) {

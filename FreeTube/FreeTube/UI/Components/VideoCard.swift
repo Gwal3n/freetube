@@ -20,6 +20,7 @@ struct VideoCard: View {
     var isNewSinceLastVisit = false
     var isSuggested = false
     var relativeDateReference: Date? = nil
+    var onRemove: (() -> Void)? = nil
 
     /// Channel name plus the playback count and relative upload date. Joined by middle dots so
     private var metadataLine: String {
@@ -60,6 +61,13 @@ struct VideoCard: View {
                     Label("Add to queue", systemImage: "text.badge.plus")
                 }
                 .tint(.indigo)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if let onRemove {
+                Button(role: .destructive, action: onRemove) {
+                    Label("Remove", systemImage: "trash")
+                }
             }
         }
         .listRowInsets(EdgeInsets())

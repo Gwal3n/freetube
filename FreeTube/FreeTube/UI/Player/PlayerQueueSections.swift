@@ -49,8 +49,8 @@ struct PlayerQueueSections: View {
     private var upNextRowHeight: CGFloat {
         switch upNextSize {
         case .compact: queueRowHeight
-        case .small: dynamicTypeSize.isAccessibilitySize ? 120 : 89
-        case .large: max(0, contentWidth - 32) * 9 / 16 + (dynamicTypeSize.isAccessibilitySize ? 128 : 68)
+        case .small: dynamicTypeSize.isAccessibilitySize ? 140 : 89
+        case .large: max(0, contentWidth - 32) * 9 / 16 + (dynamicTypeSize.isAccessibilitySize ? 128 : 84)
         }
     }
 

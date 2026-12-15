@@ -12,6 +12,7 @@ struct ChannelProfileHeader: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showsAvatarViewer = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,6 +58,21 @@ struct ChannelProfileHeader: View {
     }
 
     private var avatar: some View {
+        Button {
+            showsAvatarViewer = true
+        } label: {
+            avatarImage
+        }
+        .buttonStyle(ResponsiveButtonStyle())
+        .disabled(channel.thumbnailURL == nil)
+        .accessibilityLabel("View channel photo")
+        .accessibilityHint("Opens the channel photo full screen")
+        .fullScreenCover(isPresented: $showsAvatarViewer) {
+            ChannelAvatarViewer(channel: channel)
+        }
+    }
+
+    private var avatarImage: some View {
         ZStack {
             Circle().fill(MediaStyle.placeholderFill)
             Text(channel.name.prefix(1).uppercased())

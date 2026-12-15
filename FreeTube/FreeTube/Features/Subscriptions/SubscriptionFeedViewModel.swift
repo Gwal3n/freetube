@@ -21,7 +21,16 @@ final class SubscriptionFeedViewModel {
     private(set) var lastRefreshAt: Date?
     private(set) var lastRefreshAttemptAt: Date?
     private(set) var lastCompleteRefreshAt: Date?
+    struct RemovedItem: Identifiable {
+        let id = UUID()
+        let videoID: String
+        let snapshot: SubscriptionFeedSnapshot?
+    }
+
     private(set) var selectedGroupID: UUID?
+    private(set) var removedItem: RemovedItem?
+    private(set) var hiddenSuggestedIDs: Set<String> = []
+    @ObservationIgnored private var removedDismissTask: Task<Void, Never>?
 
     private let pageSize = 100
     private var visibleLimit = 100
@@ -198,7 +207,11 @@ final class SubscriptionFeedViewModel {
         guard !Task.isCancelled, !changes.isEmpty else { return }
         cachedSnapshots = cachedSnapshots.map { snapshot in
             guard let count = changes[snapshot.video.id] else { return snapshot }
-            return SubscriptionFeedSnapshot(video: snapshot.video.withViewCount(count), sortDate: snapshot.sortDate)
+            return SubscriptionFeedSnapshot(
+                video: snapshot.video.withViewCount(count),
+                sortDate: snapshot.sortDate,
+                refreshedAt: snapshot.refreshedAt
+            )
         }
         videos = videos.map { video in
             guard let count = changes[video.id] else { return video }
@@ -276,6 +289,41 @@ final class SubscriptionFeedViewModel {
         defer { isLoadingMore = false }
         visibleLimit += pageSize
         await loadCache()
+    }
+
+    /// Removes a cached feed entry until its channel refreshes again. Suggested rows are hidden
+    /// for this session only, since they are not stored.
+    func remove(_ video: Video) async {
+        if let snapshot = cachedSnapshots.first(where: { $0.video.id == video.id }) {
+            showRemovalNotice(RemovedItem(videoID: video.id, snapshot: snapshot))
+            await writer.removeSubscriptionFeedVideo(videoID: video.id)
+            await loadCache()
+        } else {
+            hiddenSuggestedIDs.insert(video.id)
+            showRemovalNotice(RemovedItem(videoID: video.id, snapshot: nil))
+        }
+    }
+
+    func undoRemoval() async {
+        guard let removedItem else { return }
+        removedDismissTask?.cancel()
+        self.removedItem = nil
+        if let snapshot = removedItem.snapshot {
+            await writer.restoreSubscriptionFeedVideo(snapshot)
+            await loadCache()
+        } else {
+            hiddenSuggestedIDs.remove(removedItem.videoID)
+        }
+    }
+
+    private func showRemovalNotice(_ removal: RemovedItem) {
+        removedItem = removal
+        removedDismissTask?.cancel()
+        removedDismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, self?.removedItem?.id == removal.id else { return }
+            self?.removedItem = nil
+        }
     }
 
     func refreshOrdering() {

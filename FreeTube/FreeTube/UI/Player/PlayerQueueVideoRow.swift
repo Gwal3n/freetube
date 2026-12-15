@@ -43,6 +43,10 @@ struct PlayerQueueVideoRow: View {
         self.showsRemoveButton = showsRemoveButton
     }
 
+    private var showsFeedMetadata: Bool {
+        kind == .upNext && upNextSize != .compact
+    }
+
     private var rowThumbnailSize: CGSize {
         if kind == .upNext && upNextSize == .small {
             return MediaStyle.compactVideoThumbnailSize(for: dynamicTypeSize)
@@ -98,11 +102,10 @@ struct PlayerQueueVideoRow: View {
                 } label: {
                     HStack(spacing: 12) {
                         compactThumbnail(video, branding: branding, size: thumbnailSize)
-                        VStack(alignment: .leading, spacing: 2) {
-                            queueTitle(video, branding: branding)
-                            passiveQueueMetadata(for: video)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        metadataColumn(
+                            video, branding: branding, onPlay: onPlay,
+                            linksChannel: false, insideButton: true
+                        )
                     }
                     .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
                     .contentShape(Rectangle())
@@ -152,19 +155,10 @@ struct PlayerQueueVideoRow: View {
             .buttonStyle(ResponsiveButtonStyle())
             .accessibilityLabel("Play \(branding.title(for: video))")
 
-            VStack(alignment: .leading, spacing: 2) {
-                Button {
-                    playQueueVideo(video, onPlay: onPlay)
-                } label: {
-                    queueTitle(video, branding: branding)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(ResponsiveButtonStyle())
-                .accessibilityLabel("Play \(branding.title(for: video))")
-                linkedChannelMetadata(for: video)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            metadataColumn(
+                video, branding: branding, onPlay: onPlay,
+                linksChannel: true, insideButton: false
+            )
         }
         .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
     }
@@ -272,39 +266,139 @@ struct PlayerQueueVideoRow: View {
                 }
             }
             HStack(alignment: .top, spacing: 8) {
-                if canOpenUpNextChannel(for: video) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Button { player.load(video) } label: {
-                            largeQueueTitle(video, branding: branding)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(ResponsiveButtonStyle())
-                        linkedChannelMetadata(for: video)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Button { player.load(video) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            largeQueueTitle(video, branding: branding)
-                            passiveQueueMetadata(for: video)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ResponsiveButtonStyle())
-                }
+                metadataColumn(
+                    video,
+                    branding: branding,
+                    onPlay: nil,
+                    linksChannel: canOpenUpNextChannel(for: video),
+                    insideButton: false
+                )
                 VideoMoreActionsMenu(video: video, offersPlayNext: true, onRemoveFromUpNext: onRemove)
             }
         }
         .frame(height: rowHeight, alignment: .top)
     }
 
-    private func largeQueueTitle(_ video: Video, branding: DeArrowVideoViewModel) -> some View {
+    @ViewBuilder
+    private func metadataColumn(
+        _ video: Video,
+        branding: DeArrowVideoViewModel,
+        onPlay: (() -> Void)?,
+        linksChannel: Bool,
+        insideButton: Bool
+    ) -> some View {
+        if showsFeedMetadata {
+            VStack(alignment: .leading, spacing: 2) {
+                if insideButton {
+                    feedTitle(video, branding: branding)
+                    passiveChannelName(for: video)
+                } else {
+                    titleButton(video, branding: branding, onPlay: onPlay, isFeedStyle: true)
+                    if linksChannel {
+                        linkedChannelName(for: video)
+                    } else {
+                        passiveChannelName(for: video)
+                    }
+                }
+                feedDetails(for: video)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else if insideButton {
+            VStack(alignment: .leading, spacing: 2) {
+                queueTitle(video, branding: branding)
+                passiveQueueMetadata(for: video)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                titleButton(video, branding: branding, onPlay: onPlay, isFeedStyle: false)
+                if linksChannel {
+                    linkedChannelMetadata(for: video)
+                } else {
+                    passiveQueueMetadata(for: video)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func titleButton(
+        _ video: Video,
+        branding: DeArrowVideoViewModel,
+        onPlay: (() -> Void)?,
+        isFeedStyle: Bool
+    ) -> some View {
+        Button {
+            playQueueVideo(video, onPlay: onPlay)
+        } label: {
+            Group {
+                if isFeedStyle {
+                    feedTitle(video, branding: branding)
+                } else {
+                    queueTitle(video, branding: branding)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsiveButtonStyle())
+        .accessibilityLabel("Play \(branding.title(for: video))")
+    }
+
+    private func feedTitle(_ video: Video, branding: DeArrowVideoViewModel) -> some View {
         Text(branding.title(for: video))
             .contentTransition(.opacity)
             .appFont(.subheadline, weight: .semibold)
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+            .lineLimit(2)
+    }
+
+    @ViewBuilder
+    private func passiveChannelName(for video: Video) -> some View {
+        if !video.channelName.isEmpty {
+            HStack(spacing: 5) {
+                if kind == .upNext && showUpNextChannelAvatars {
+                    channelAvatar(for: video)
+                }
+                Text(video.channelName)
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func linkedChannelName(for video: Video) -> some View {
+        if !video.channelName.isEmpty {
+            Button {
+                onOpenChannel(video.channelID)
+            } label: {
+                HStack(spacing: 5) {
+                    if showUpNextChannelAvatars {
+                        channelAvatar(for: video)
+                    }
+                    Text(video.channelName)
+                        .appFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(minHeight: 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ResponsiveButtonStyle())
+            .accessibilityLabel("Open \(video.channelName)")
+        }
+    }
+
+    @ViewBuilder
+    private func feedDetails(for video: Video) -> some View {
+        let details = VideoMetadataLine.details(for: video, relativeTo: nil)
+        if !details.isEmpty {
+            Text(details)
+                .appFont(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 
     private func queueRowMetadata(for video: Video) -> String {

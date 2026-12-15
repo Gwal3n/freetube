@@ -25,6 +25,7 @@ struct VideoRow: View {
     var onOpenChannel: (() -> Void)?
     var channelLinkID: String?
     var onTapChannel: (() -> Void)?
+    var onRemove: (() -> Void)? = nil
     var onTap: () -> Void
 
     /// Keep the action closure last so existing SwiftUI call sites can continue to use trailing-
@@ -41,6 +42,7 @@ struct VideoRow: View {
         onOpenChannel: (() -> Void)? = nil,
         channelLinkID: String? = nil,
         onTapChannel: (() -> Void)? = nil,
+        onRemove: (() -> Void)? = nil,
         onTap: @escaping () -> Void = {}
     ) {
         self.video = video
@@ -54,6 +56,7 @@ struct VideoRow: View {
         self.onOpenChannel = onOpenChannel
         self.channelLinkID = channelLinkID
         self.onTapChannel = onTapChannel
+        self.onRemove = onRemove
         self.onTap = onTap
     }
 
@@ -108,6 +111,13 @@ struct VideoRow: View {
                     Label("Add to queue", systemImage: "text.badge.plus")
                 }
                 .tint(.indigo)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if let onRemove {
+                Button(role: .destructive, action: onRemove) {
+                    Label("Remove", systemImage: "trash")
+                }
             }
         }
         .loadDeArrowBranding(video: video, model: branding)

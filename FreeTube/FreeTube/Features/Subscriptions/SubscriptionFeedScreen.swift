@@ -242,6 +242,17 @@ struct SubscriptionFeedScreen: View {
                     }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if model.removedItem != nil {
+                    TransientNoticePill(
+                        title: Text("Removed"),
+                        systemImage: "trash",
+                        onUndo: { Task { await model.undoRemoval() } }
+                    )
+                    .padding(.bottom, PlayerLayoutMetrics.bottomTabBarClearance + 12)
+                }
+            }
+            .animation(reduceMotion ? nil : InterfaceMotion.notice, value: model.removedItem?.id)
             .task(id: automaticRefreshTaskKey) { await loadAndScheduleAutomaticRefresh() }
             .task(id: viewCountRefreshTaskKey) { await loadAndScheduleViewCountRefresh() }
             .onChange(of: groups.groups) { _, _ in
@@ -328,6 +339,7 @@ struct SubscriptionFeedScreen: View {
         for video in videos {
             rows.append(DisplayRow(video: video, isSuggested: false))
             guard let suggested = suggestionsModel.videosByAnchor[video.id],
+                  !model.hiddenSuggestedIDs.contains(suggested.id),
                   !blocklist.blocks(suggested),
                   feedFilter.includes(
                       suggested,
@@ -565,7 +577,8 @@ struct SubscriptionFeedScreen: View {
                     ? suggestionsModel.watchStatuses[video.id] : model.watchStatuses[video.id]) : nil,
                 isNewSinceLastVisit: !isSuggested && isNewSinceLastVisit(video),
                 isSuggested: isSuggested,
-                relativeDateReference: currentDate
+                relativeDateReference: currentDate,
+                onRemove: { Task { await model.remove(video) } }
             )
         } else {
             VideoRow(
@@ -580,7 +593,8 @@ struct SubscriptionFeedScreen: View {
                 isSuggested: isSuggested,
                 relativeDateReference: currentDate,
                 onTapChannel: openFeedChannelsOnTap && !video.channelID.isEmpty
-                    ? { path.append(.channel(video.channelID)) } : nil
+                    ? { path.append(.channel(video.channelID)) } : nil,
+                onRemove: { Task { await model.remove(video) } }
             ) {
                 player.load(video)
             }
