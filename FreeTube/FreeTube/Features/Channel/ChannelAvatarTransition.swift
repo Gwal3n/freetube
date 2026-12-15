@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 struct ChannelAvatarTransition {
     let sourceFrame: CGRect
@@ -34,7 +35,8 @@ struct ChannelAvatarTransition {
 
     struct DismissalDrag {
         static let minimumPhotoScale: CGFloat = 0.3
-        static let maximumTravel: CGFloat = 90
+        static let softLimit: CGFloat = 100
+        static let softness: CGFloat = 15
 
         let progress: CGFloat
         let translation: CGSize
@@ -42,8 +44,11 @@ struct ChannelAvatarTransition {
         init(translation: CGSize) {
             let distance = hypot(translation.width, translation.height)
             progress = min(1, distance / ChannelAvatarTransition.dismissDistance)
-            let resistance = 1 - progress * 0.6
-            let travel = min(Self.maximumTravel, distance * resistance)
+            let travel = Self.softCap(
+                distance / (1 + progress * 0.6),
+                at: Self.softLimit,
+                softness: Self.softness
+            )
             let ratio = distance > 0 ? travel / distance : 0
             self.translation = CGSize(
                 width: translation.width * ratio,
@@ -53,6 +58,13 @@ struct ChannelAvatarTransition {
 
         var photoScale: CGFloat {
             1 - (1 - Self.minimumPhotoScale) * progress
+        }
+
+        /// Smooth minimum keeps small drags linear and bends travel toward the limit.
+        private static func softCap(_ value: CGFloat, at limit: CGFloat, softness: CGFloat) -> CGFloat {
+            let scale = Double(softness)
+            let sum = exp(-Double(value) / scale) + exp(-Double(limit) / scale)
+            return CGFloat(-scale * log(sum))
         }
     }
 

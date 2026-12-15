@@ -35,18 +35,23 @@ final class ChannelAvatarTransitionTests: XCTestCase {
         XCTAssertEqual(long, 1)
     }
 
-    func testDragDampsTravelAndShrinksPhoto() {
+    func testDragSoftlyResistsNearTheLimit() {
         let rest = ChannelAvatarTransition.DismissalDrag(translation: .zero)
         let halfway = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: 140))
-        let long = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: 800))
+        let far = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: 400))
+        let veryFar = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: 800))
 
         XCTAssertEqual(rest.translation.width, 0)
         XCTAssertEqual(rest.photoScale, 1)
         XCTAssertEqual(halfway.progress, 0.5, accuracy: 0.001)
-        XCTAssertEqual(halfway.translation.height, 90, accuracy: 0.001)
+        XCTAssertGreaterThan(halfway.translation.height, 90)
+        XCTAssertLessThan(halfway.translation.height, ChannelAvatarTransition.DismissalDrag.softLimit)
+        XCTAssertGreaterThan(far.translation.height, halfway.translation.height)
+        XCTAssertLessThan(far.translation.height, ChannelAvatarTransition.DismissalDrag.softLimit)
+        XCTAssertGreaterThan(veryFar.translation.height, 99)
+        XCTAssertLessThanOrEqual(veryFar.translation.height, ChannelAvatarTransition.DismissalDrag.softLimit)
         XCTAssertEqual(halfway.photoScale, 0.65, accuracy: 0.001)
-        XCTAssertEqual(long.translation.height, 90, accuracy: 0.001)
-        XCTAssertEqual(long.photoScale, 0.3, accuracy: 0.001)
+        XCTAssertEqual(veryFar.photoScale, 0.3, accuracy: 0.001)
     }
 
     func testShortDragsSpringBackButLongDragsAndFlicksDismiss() {
