@@ -32,6 +32,19 @@ struct ChannelAvatarService {
         }
     }
 
+    /// Swaps the `s<size>` token on a YouTube avatar URL for the original (`s0`).
+    static func highResolutionURL(_ url: URL) -> URL {
+        guard let host = url.host?.lowercased(),
+              host == "yt3.googleusercontent.com" || host == "yt3.ggpht.com" else { return url }
+        let source = url.absoluteString
+        let pattern = #"([=/])s\d+(?=[-?&]|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return url }
+        let range = NSRange(source.startIndex..<source.endIndex, in: source)
+        guard regex.firstMatch(in: source, range: range) != nil else { return url }
+        let rewritten = regex.stringByReplacingMatches(in: source, range: range, withTemplate: "$1s0")
+        return URL(string: rewritten) ?? url
+    }
+
     static func avatarURL(in html: String) -> URL? {
         let tagPattern = #"<meta\b(?=[^>]*\bproperty\s*=\s*["']og:image["'])[^>]*>"#
         let contentPattern = #"\bcontent\s*=\s*["']([^"']+)["']"#

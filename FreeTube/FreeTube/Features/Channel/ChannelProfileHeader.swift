@@ -69,6 +69,7 @@ struct ChannelProfileHeader: View {
         .accessibilityHint("Opens the channel photo full screen")
         .fullScreenCover(isPresented: $showsAvatarViewer) {
             ChannelAvatarViewer(channel: channel)
+                .presentationBackground(.clear)
         }
     }
 

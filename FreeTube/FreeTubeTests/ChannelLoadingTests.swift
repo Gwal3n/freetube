@@ -14,6 +14,39 @@ final class ChannelLoadingTests: XCTestCase {
         XCTAssertNil(ChannelAvatarService.avatarURL(in: unrelated))
     }
 
+    func testHighResolutionAvatarSwapsYouTubeSizeToken() {
+        XCTAssertEqual(
+            ChannelAvatarService.highResolutionURL(
+                URL(string: "https://yt3.googleusercontent.com/abc=s176-c-k-c0x00ffffff-no-rj")!
+            ).absoluteString,
+            "https://yt3.googleusercontent.com/abc=s0-c-k-c0x00ffffff-no-rj"
+        )
+        XCTAssertEqual(
+            ChannelAvatarService.highResolutionURL(
+                URL(string: "https://yt3.googleusercontent.com/avatar=s900")!
+            ).absoluteString,
+            "https://yt3.googleusercontent.com/avatar=s0"
+        )
+        XCTAssertEqual(
+            ChannelAvatarService.highResolutionURL(
+                URL(string: "https://yt3.ggpht.com/-abc/AAAAAAAAAAI/AAAAAAAAAAA/def/s240-c-k-no-mo-rj-c0xffffff/photo.jpg")!
+            ).absoluteString,
+            "https://yt3.ggpht.com/-abc/AAAAAAAAAAI/AAAAAAAAAAA/def/s0-c-k-no-mo-rj-c0xffffff/photo.jpg"
+        )
+        XCTAssertEqual(
+            ChannelAvatarService.highResolutionURL(
+                URL(string: "https://yt3.ggpht.com/avatar-example")!
+            ).absoluteString,
+            "https://yt3.ggpht.com/avatar-example"
+        )
+        XCTAssertEqual(
+            ChannelAvatarService.highResolutionURL(
+                URL(string: "https://example.com/photo=s88-c-k")!
+            ).absoluteString,
+            "https://example.com/photo=s88-c-k"
+        )
+    }
+
     func testCancelledAppearanceAndReopeningShareTheRequest() async {
         let service = ChannelLoadingFixture()
         service.allowSuccess()

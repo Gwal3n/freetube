@@ -1,8 +1,10 @@
+import Foundation
 import SwiftUI
 
 import Kingfisher
 
-/// Full-screen channel photo. Pinch or double-tap to zoom, drag to pan, and tap outside to close.
+/// Full-screen channel photo. Swipe it away or tap the backdrop to close; pinch or
+/// double-tap to zoom.
 @available(iOS 17.0, *)
 struct ChannelAvatarViewer: View {
     let channel: Channel
@@ -13,27 +15,35 @@ struct ChannelAvatarViewer: View {
     @State private var committedZoom: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var committedOffset: CGSize = .zero
+    @State private var dismissOffset: CGSize = .zero
+    @State private var dismissProgress: CGFloat = 0
 
     private static let maximumZoom: CGFloat = 4
     private static let photoSize: CGFloat = 320
+    private static let dismissDistance: CGFloat = 260
 
     private var isZoomed: Bool { committedZoom > 1.01 }
 
     var body: some View {
         ZStack {
             Color.black
+                .opacity(1 - dismissProgress)
                 .ignoresSafeArea()
                 .onTapGesture { dismiss() }
 
             photo
-                .scaleEffect(zoom)
-                .offset(offset)
-                .gesture(panGesture)
-                .simultaneousGesture(magnifyGesture)
+                .scaleEffect(zoom * (1 - dismissProgress * 0.3))
+                .offset(
+                    x: offset.width + dismissOffset.width,
+                    y: offset.height + dismissOffset.height
+                )
                 .onTapGesture(count: 2) { toggleZoom() }
                 .accessibilityLabel(channel.name)
                 .accessibilityAddTraits(.isImage)
         }
+        .contentShape(Rectangle())
+        .gesture(panGesture)
+        .simultaneousGesture(magnifyGesture)
         .overlay(alignment: .topTrailing) {
             closeButton
         }
@@ -41,7 +51,7 @@ struct ChannelAvatarViewer: View {
     }
 
     private var photo: some View {
-        KFImage(channel.thumbnailURL)
+        KFImage(channel.thumbnailURL.map(ChannelAvatarService.highResolutionURL))
             .thumbnail(size: CGSize(width: 800, height: 800)) {
                 Circle()
                     .fill(Color(white: 0.2))
@@ -87,20 +97,39 @@ struct ChannelAvatarViewer: View {
     private var panGesture: some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                guard isZoomed else { return }
-                offset = CGSize(
-                    width: committedOffset.width + value.translation.width,
-                    height: committedOffset.height + value.translation.height
-                )
+                if isZoomed {
+                    offset = CGSize(
+                        width: committedOffset.width + value.translation.width,
+                        height: committedOffset.height + value.translation.height
+                    )
+                    return
+                }
+                dismissOffset = value.translation
+                let distance = hypot(value.translation.width, value.translation.height)
+                dismissProgress = min(1, max(0, distance / Self.dismissDistance))
             }
-            .onEnded { _ in
-                guard isZoomed else { return }
-                let limit = Self.photoSize * (committedZoom - 1) / 2
-                offset = CGSize(
-                    width: min(max(offset.width, -limit), limit),
-                    height: min(max(offset.height, -limit), limit)
+            .onEnded { value in
+                if isZoomed {
+                    let limit = Self.photoSize * (committedZoom - 1) / 2
+                    offset = CGSize(
+                        width: min(max(offset.width, -limit), limit),
+                        height: min(max(offset.height, -limit), limit)
+                    )
+                    committedOffset = offset
+                    return
+                }
+                let projected = hypot(
+                    value.predictedEndTranslation.width,
+                    value.predictedEndTranslation.height
                 )
-                committedOffset = offset
+                if dismissProgress > 0.45 || projected > Self.dismissDistance * 1.2 {
+                    dismiss()
+                } else {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.12)) {
+                        dismissOffset = .zero
+                        dismissProgress = 0
+                    }
+                }
             }
     }
 
