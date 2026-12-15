@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 import Kingfisher
 
@@ -9,42 +8,35 @@ struct ChannelAvatarViewer: View {
     let photoURL: URL?
     let thumbnail: UIImage?
     let sourceFrame: CGRect
-    @Binding var sourceHidden: Bool
     let onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     @State private var isClosing = false
-    @State private var swipeExitOffset: CGSize?
+    @State private var dragOffset: CGSize = .zero
     @State private var zoom: CGFloat = 1
+    @State private var committedZoom: CGFloat = 1
     @State private var pan: CGSize = .zero
-    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3, bounce: 0.12)))
-    private var interaction = Interaction()
+    @State private var committedPan: CGSize = .zero
 
-    private struct Interaction {
-        var magnification: CGFloat?
-        var translation: CGSize = .zero
-    }
+    private static let maximumZoom: CGFloat = 4
 
-    private var isZoomed: Bool { zoom > 1 }
-    private var dismissalDrag: ChannelAvatarTransition.DismissalDrag {
-        let translation = isZoomed || interaction.magnification != nil ? .zero : interaction.translation
-        return ChannelAvatarTransition.DismissalDrag(translation: translation)
-    }
-
-    private var backdropOpacity: Double { isExpanded ? dismissalDrag.backdropOpacity : 0 }
-
-    private func photoOpacity(_ transition: ChannelAvatarTransition) -> Double {
-        if swipeExitOffset != nil { return 0 }
-        if isExpanded { return dismissalDrag.photoOpacity }
-        return !reduceMotion && transition.hasVisibleSource ? 1 : 0
-    }
+    private var isZoomed: Bool { committedZoom > 1.01 }
 
     var body: some View {
         GeometryReader { proxy in
-            let transition = ChannelAvatarTransition(sourceFrame: sourceFrame, viewerFrame: proxy.frame(in: .global))
+            let transition = ChannelAvatarTransition(
+                sourceFrame: sourceFrame,
+                viewerFrame: proxy.frame(in: .global)
+            )
+            let drag = ChannelAvatarTransition.DismissalDrag(
+                translation: isZoomed ? .zero : dragOffset
+            )
+            let backdropOpacity = isExpanded ? 1 - drag.progress : 0
+
             ZStack {
-                Color.black.opacity(backdropOpacity)
+                Color.black
+                    .opacity(backdropOpacity)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { close() }
@@ -58,19 +50,20 @@ struct ChannelAvatarViewer: View {
                     .accessibilityAddTraits(.isImage)
             }
             .contentShape(Rectangle())
-            .gesture(photoGesture(diameter: transition.photoDiameter))
+            .gesture(
+                photoGesture(diameter: transition.photoDiameter),
+                including: isExpanded && !isClosing ? .all : .subviews
+            )
             .overlay(alignment: .topTrailing) {
                 closeButton
                     .opacity(backdropOpacity)
-                    .allowsHitTesting(isExpanded)
+                    .allowsHitTesting(isExpanded && !isClosing)
             }
-            .allowsHitTesting(isExpanded && !isClosing)
+            .allowsHitTesting(!isClosing)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                 guard size.width > 0, size.height > 0, !isExpanded, !isClosing else { return }
                 withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.36)) {
                     isExpanded = true
-                } completion: {
-                    if !isClosing { sourceHidden = false }
                 }
             }
         }
@@ -117,26 +110,27 @@ struct ChannelAvatarViewer: View {
     }
 
     private func photoScale(_ transition: ChannelAvatarTransition) -> CGFloat {
-        if swipeExitOffset != nil {
-            return reduceMotion ? 1 : ChannelAvatarTransition.DismissalDrag.minimumPhotoScale
+        guard isExpanded else {
+            return reduceMotion || !transition.hasVisibleSource ? 1 : transition.sourceScale
         }
-        guard isExpanded else { return reduceMotion ? 1 : transition.sourceScale }
-        let shrink = reduceMotion ? 1 : dismissalDrag.photoScale
-        return clampedZoom(zoom * (interaction.magnification ?? 1)) * shrink
+        let drag = ChannelAvatarTransition.DismissalDrag(
+            translation: isZoomed ? .zero : dragOffset
+        )
+        return zoom * drag.photoScale
     }
 
     private func photoCenter(_ transition: ChannelAvatarTransition) -> CGPoint {
-        if let swipeExitOffset {
-            return center(transition.viewerCenter, translatedBy: swipeExitOffset)
+        guard isExpanded else {
+            return reduceMotion || !transition.hasVisibleSource ? transition.viewerCenter : transition.sourceCenter
         }
-        guard isExpanded else { return reduceMotion ? transition.viewerCenter : transition.sourceCenter }
-        if !isZoomed && interaction.magnification == nil {
-            return center(transition.viewerCenter, translatedBy: dismissalDrag.translation)
-        }
-        return CGPoint(
-            x: transition.viewerCenter.x + pan.width + interaction.translation.width,
-            y: transition.viewerCenter.y + pan.height + interaction.translation.height
-        )
+        if isZoomed { return center(transition.viewerCenter, translatedBy: pan) }
+        let drag = ChannelAvatarTransition.DismissalDrag(translation: dragOffset)
+        return center(transition.viewerCenter, translatedBy: drag.translation)
+    }
+
+    private func photoOpacity(_ transition: ChannelAvatarTransition) -> Double {
+        if isExpanded { return 1 }
+        return reduceMotion || !transition.hasVisibleSource ? 0 : 1
     }
 
     private func center(_ center: CGPoint, translatedBy translation: CGSize) -> CGPoint {
@@ -146,60 +140,80 @@ struct ChannelAvatarViewer: View {
     private func photoGesture(diameter: CGFloat) -> some Gesture {
         MagnifyGesture(minimumScaleDelta: 0)
             .simultaneously(with: DragGesture(minimumDistance: 8))
-            .updating($interaction) { value, state, transaction in
-                transaction.animation = nil
-                state.magnification = value.first?.magnification
-                state.translation = value.second?.translation ?? .zero
+            .onChanged { value in
+                guard isExpanded, !isClosing else { return }
+                if let magnification = value.first?.magnification {
+                    zoom = min(Self.maximumZoom, max(1, committedZoom * magnification))
+                    return
+                }
+                guard let drag = value.second else { return }
+                if isZoomed {
+                    pan = CGSize(
+                        width: committedPan.width + drag.translation.width,
+                        height: committedPan.height + drag.translation.height
+                    )
+                } else {
+                    dragOffset = drag.translation
+                }
             }
             .onEnded { value in
-                let translation = value.second?.translation ?? .zero
+                guard isExpanded, !isClosing else { return }
                 if let magnification = value.first?.magnification {
-                    settleZoom(clampedZoom(zoom * magnification), translation: translation, diameter: diameter)
-                } else if isZoomed {
-                    settleZoom(zoom, translation: translation, diameter: diameter)
-                } else if let drag = value.second,
-                          ChannelAvatarTransition.shouldDismiss(after: translation, projected: drag.predictedEndTranslation) {
-                    let offset = ChannelAvatarTransition.DismissalDrag(translation: translation).translation
-                    close(afterSwipe: CGSize(width: offset.width * 1.12, height: offset.height * 1.12))
+                    committedZoom = min(Self.maximumZoom, max(1, committedZoom * magnification))
+                    zoom = committedZoom
+                    if zoom <= 1.01 {
+                        committedZoom = 1
+                        committedPan = .zero
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.12)) {
+                            pan = .zero
+                        }
+                    } else {
+                        clampPan(diameter: diameter)
+                        committedPan = pan
+                    }
+                    return
+                }
+                guard let drag = value.second else { return }
+                if isZoomed {
+                    clampPan(diameter: diameter)
+                    committedPan = pan
+                    return
+                }
+                let distance = hypot(drag.translation.width, drag.translation.height)
+                let projected = hypot(drag.predictedEndTranslation.width, drag.predictedEndTranslation.height)
+                if ChannelAvatarTransition.shouldDismiss(distance: distance, projected: projected) {
+                    close()
+                } else {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.12)) {
+                        dragOffset = .zero
+                    }
                 }
             }
     }
 
-    private func settleZoom(_ scale: CGFloat, translation: CGSize, diameter: CGFloat) {
-        let limit = diameter * (scale - 1) / 2
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
-            zoom = scale
-            pan = CGSize(
-                width: min(max(pan.width + translation.width, -limit), limit),
-                height: min(max(pan.height + translation.height, -limit), limit)
-            )
-        }
-    }
-
-    private func clampedZoom(_ scale: CGFloat) -> CGFloat {
-        min(4, max(1, scale))
+    private func clampPan(diameter: CGFloat) {
+        let limit = diameter * (committedZoom - 1) / 2
+        pan = CGSize(
+            width: min(max(pan.width, -limit), limit),
+            height: min(max(pan.height, -limit), limit)
+        )
     }
 
     private func toggleZoom() {
         withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
             zoom = isZoomed ? 1 : 2.5
+            committedZoom = zoom
             pan = .zero
+            committedPan = .zero
         }
     }
 
-    private func close(afterSwipe offset: CGSize? = nil) {
+    private func close() {
         guard !isClosing else { return }
         isClosing = true
-        sourceHidden = offset == nil && !reduceMotion
-
-        let animation: Animation = if offset != nil || reduceMotion {
-            .easeOut(duration: 0.18)
-        } else {
-            .smooth(duration: 0.28)
-        }
-        withAnimation(animation, completionCriteria: .removed) {
-            swipeExitOffset = offset
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.3)) {
             isExpanded = false
+            dragOffset = .zero
         } completion: {
             onClose()
         }

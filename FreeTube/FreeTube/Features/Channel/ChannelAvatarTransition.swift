@@ -4,7 +4,7 @@ struct ChannelAvatarTransition {
     let sourceFrame: CGRect
     let viewerFrame: CGRect
 
-    private static let dismissDistance: CGFloat = 260
+    static let dismissDistance: CGFloat = 280
 
     var photoDiameter: CGFloat {
         min(320, viewerFrame.width, viewerFrame.height)
@@ -28,29 +28,35 @@ struct ChannelAvatarTransition {
         !sourceFrame.isEmpty && sourceFrame.intersects(viewerFrame)
     }
 
-    struct DismissalDrag {
-        static let minimumPhotoScale: CGFloat = 0.45
+    static func dismissProgress(for translation: CGSize) -> CGFloat {
+        min(1, hypot(translation.width, translation.height) / dismissDistance)
+    }
 
+    struct DismissalDrag {
+        static let minimumPhotoScale: CGFloat = 0.3
+        static let maximumTravel: CGFloat = 90
+
+        let progress: CGFloat
         let translation: CGSize
-        private let progress: CGFloat
 
         init(translation: CGSize) {
-            let distance = ChannelAvatarTransition.dragDistance(translation)
+            let distance = hypot(translation.width, translation.height)
             progress = min(1, distance / ChannelAvatarTransition.dismissDistance)
-            let resistance = 1 / (1 + distance / (2 * ChannelAvatarTransition.dismissDistance))
-            self.translation = CGSize(width: translation.width * resistance, height: translation.height * resistance)
+            let resistance = 1 - progress * 0.6
+            let travel = min(Self.maximumTravel, distance * resistance)
+            let ratio = distance > 0 ? travel / distance : 0
+            self.translation = CGSize(
+                width: translation.width * ratio,
+                height: translation.height * ratio
+            )
         }
 
-        var backdropOpacity: Double { Double((1 - progress) * (1 - progress)) }
-        var photoOpacity: Double { Double(1 - progress * progress * (3 - 2 * progress)) }
-        var photoScale: CGFloat { 1 - (1 - Self.minimumPhotoScale) * progress }
+        var photoScale: CGFloat {
+            1 - (1 - Self.minimumPhotoScale) * progress
+        }
     }
 
-    static func shouldDismiss(after translation: CGSize, projected: CGSize) -> Bool {
-        dragDistance(translation) > dismissDistance * 0.45 || dragDistance(projected) > dismissDistance * 0.75
-    }
-
-    private static func dragDistance(_ translation: CGSize) -> CGFloat {
-        hypot(translation.width, translation.height)
+    static func shouldDismiss(distance: CGFloat, projected: CGFloat) -> Bool {
+        distance > dismissDistance * 0.4 || projected > dismissDistance * 0.75
     }
 }

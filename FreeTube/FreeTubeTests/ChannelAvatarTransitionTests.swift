@@ -14,7 +14,7 @@ final class ChannelAvatarTransitionTests: XCTestCase {
         XCTAssertEqual(transition.viewerCenter, CGPoint(x: 195, y: 380))
     }
 
-    func testOffscreenSourceFallsBackToACenteredFade() {
+    func testOffscreenSourceFallsBackToACenteredPhoto() {
         let transition = ChannelAvatarTransition(
             sourceFrame: CGRect(x: 20, y: -100, width: 72, height: 72),
             viewerFrame: CGRect(x: 0, y: 0, width: 390, height: 740)
@@ -25,31 +25,33 @@ final class ChannelAvatarTransitionTests: XCTestCase {
         XCTAssertEqual(transition.sourceScale, 1)
     }
 
-    func testSwipeShrinksAndFadesPhotoAsBackdropClears() {
-        let rest = ChannelAvatarTransition.DismissalDrag(translation: .zero)
-        let halfway = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 50, height: -120))
-        let almostGone = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: -230))
-        let long = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: -300))
+    func testDismissProgressFollowsDragDistanceAndStopsAtOne() {
+        let rest = ChannelAvatarTransition.dismissProgress(for: .zero)
+        let halfway = ChannelAvatarTransition.dismissProgress(for: CGSize(width: 0, height: 140))
+        let long = ChannelAvatarTransition.dismissProgress(for: CGSize(width: 0, height: 400))
 
-        XCTAssertEqual(rest.backdropOpacity, 1)
-        XCTAssertEqual(rest.photoOpacity, 1)
+        XCTAssertEqual(rest, 0)
+        XCTAssertEqual(halfway, 0.5, accuracy: 0.001)
+        XCTAssertEqual(long, 1)
+    }
+
+    func testDragDampsTravelAndShrinksPhoto() {
+        let rest = ChannelAvatarTransition.DismissalDrag(translation: .zero)
+        let halfway = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: 140))
+        let long = ChannelAvatarTransition.DismissalDrag(translation: CGSize(width: 0, height: 800))
+
+        XCTAssertEqual(rest.translation.width, 0)
         XCTAssertEqual(rest.photoScale, 1)
-        XCTAssertEqual(halfway.backdropOpacity, 0.25, accuracy: 0.001)
-        XCTAssertEqual(halfway.photoOpacity, 0.5, accuracy: 0.001)
-        XCTAssertLessThan(halfway.photoScale, 0.75)
-        XCTAssertLessThan(hypot(halfway.translation.width, halfway.translation.height), 130)
-        XCTAssertLessThan(almostGone.photoOpacity, 0.05)
-        XCTAssertEqual(long.backdropOpacity, 0)
-        XCTAssertEqual(long.photoOpacity, 0)
+        XCTAssertEqual(halfway.progress, 0.5, accuracy: 0.001)
+        XCTAssertEqual(halfway.translation.height, 90, accuracy: 0.001)
+        XCTAssertEqual(halfway.photoScale, 0.65, accuracy: 0.001)
+        XCTAssertEqual(long.translation.height, 90, accuracy: 0.001)
+        XCTAssertEqual(long.photoScale, 0.3, accuracy: 0.001)
     }
 
     func testShortDragsSpringBackButLongDragsAndFlicksDismiss() {
-        let short = CGSize(width: 0, height: 30)
-        let long = CGSize(width: 0, height: 140)
-        let flick = CGSize(width: 0, height: 210)
-
-        XCTAssertFalse(ChannelAvatarTransition.shouldDismiss(after: short, projected: short))
-        XCTAssertTrue(ChannelAvatarTransition.shouldDismiss(after: long, projected: long))
-        XCTAssertTrue(ChannelAvatarTransition.shouldDismiss(after: short, projected: flick))
+        XCTAssertFalse(ChannelAvatarTransition.shouldDismiss(distance: 30, projected: 30))
+        XCTAssertTrue(ChannelAvatarTransition.shouldDismiss(distance: 140, projected: 140))
+        XCTAssertTrue(ChannelAvatarTransition.shouldDismiss(distance: 30, projected: 230))
     }
 }

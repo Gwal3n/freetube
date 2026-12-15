@@ -80,8 +80,7 @@ struct ChannelProfileHeader: View {
                 channelName: channel.name,
                 photoURL: channel.thumbnailURL.map { ChannelAvatarService.highResolutionURL($0) },
                 thumbnail: avatarThumbnail,
-                sourceFrame: avatarFrame,
-                sourceHidden: $hidesAvatarForTransition
+                sourceFrame: avatarFrame
             ) {
                 setAvatarViewerPresented(false)
             }
