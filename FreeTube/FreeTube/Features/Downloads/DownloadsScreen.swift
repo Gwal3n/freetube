@@ -117,6 +117,13 @@ struct DownloadsScreen: View {
         Set(store.entries.map(\.videoID))
     }
 
+    private func downloadedCount(in manifest: PlaylistDownloadManifest) -> Int {
+        let ids = downloadedVideoIDs
+        return manifest.videos.reduce(into: 0) { (count: inout Int, video: Video) in
+            if ids.contains(video.id), !blocklist.blocks(video) { count += 1 }
+        }
+    }
+
     private var totalSize: Int64 { store.entries.reduce(0) { $0 + $1.fileSize } }
     private var totalCount: Int { store.entries.count }
 
@@ -132,226 +139,63 @@ struct DownloadsScreen: View {
         }
     }
 
-    private var downloadsRoot: some View {
-            List(selection: $selectedIDs) {
-                if !isSearching && selectedFolder == nil {
-                    Section {
-                        ForEach(visibleFolders, id: \.self) { folder in
-                            Button {
-                                withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
-                                    selectedFolder = folder
-                                }
-                            } label: {
-                                HStack {
-                                    Label(folder, systemImage: "folder")
-                                    Spacer()
-                                    Text(verbatim: "\(folderCount(folder))")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isSelecting)
-                            .contextMenu {
-                                Button {
-                                    folderNameField = folder
-                                    renamingFolder = folder
-                                    showsFolderPrompt = true
-                                } label: {
-                                    Label("Rename Folder", systemImage: "pencil")
-                                }
-                                Button(role: .destructive) {
-                                    pendingFolderDeletion = folder
-                                } label: {
-                                    Label("Delete Folder", systemImage: "trash")
-                                }
-                            }
+    private var downloadsList: some View {
+        List(selection: $selectedIDs) {
+            foldersSection
+            transferQueueSection
+            playlistsSection
+            savedItemsSection
+            if isSearching && inProgress.isEmpty && visiblePlaylists.isEmpty && savedItems.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+            storageSection
+        }
+        .listStyle(.plain)
+        .overlay {
+            if showsNoDownloads {
+                ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(MediaStyle.pageBackground)
+            }
+        }
+        .searchable(text: $searchText, prompt: "Search downloads")
+        .onChange(of: searchText) { _, _ in
+            selectedIDs.removeAll()
+            isSelecting = false
+        }
+        .scrollContentBackground(.hidden)
+        .background(MediaStyle.pageBackground)
+        .navigationTitle(isSelecting
+                         ? String(localized: "\(selectedIDs.count) selected")
+                         : (selectedFolder ?? String(localized: "Downloads")))
+        .toolbar {
+            if selectedFolder != nil && !isSelecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
+                            selectedFolder = nil
                         }
-                    } header: {
-                        HStack {
-                            Text("Folders")
-                            Spacer()
-                            if !isSelecting {
-                                Button {
-                                    folderNameField = ""
-                                    renamingFolder = nil
-                                    showsFolderPrompt = true
-                                } label: {
-                                    Image(systemName: "plus")
-                                        .font(.body.weight(.semibold))
-                                        .frame(minWidth: 32, minHeight: 28)
-                                        .contentShape(Rectangle())
-                                }
-                                .accessibilityLabel("New Folder")
-                            }
-                        }
+                    } label: {
+                        Image(systemName: "chevron.backward")
                     }
+                    .accessibilityLabel("All Downloads")
                 }
-
-                if !inProgress.isEmpty && selectedFolder == nil {
-                    Section {
-                        ForEach(inProgress) { snapshot in
-                            transferRow(snapshot)
-                        }
-                    } header: {
-                        HStack(spacing: 6) {
-                            Text("Transfer queue")
-                            Spacer()
-                            Image(systemName: "arrow.down.circle.fill")
-                                .symbolEffect(
-                                    .pulse,
-                                    options: reduceMotion ? .nonRepeating : .repeating,
-                                    value: inProgress.count
-                                )
-                            Text(verbatim: "\(inProgress.count)")
-                                .contentTransition(.numericText())
-                        }
-                        .textCase(nil)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-
-                if !visiblePlaylists.isEmpty && selectedFolder == nil {
-                    Section("Playlists") {
-                        let downloadedIDs = downloadedVideoIDs
-                        ForEach(visiblePlaylists) { manifest in
-                            let downloadedCount = manifest.videos.reduce(0) {
-                                $0 + (downloadedIDs.contains($1.id) && !blocklist.blocks($1) ? 1 : 0)
-                            }
-                            DownloadedPlaylistRow(
-                                manifest: manifest,
-                                downloadedCount: downloadedCount,
-                                currentVideoTitle: playlistDownloads.activePlaylistID == manifest.id
-                                    ? manifest.videos.first(where: { $0.id == playlistDownloads.currentVideoID })?.title
-                                    : nil,
-                                currentVideoProgress: playlistDownloads.activePlaylistID == manifest.id
-                                    ? model.manager.progressByVideoID[playlistDownloads.currentVideoID ?? ""] ?? 0
-                                    : 0,
-                                isRemoving: playlistDownloads.removingPlaylistIDs.contains(manifest.id),
-                                onResume: { playlistDownloads.resume(manifest.id) },
-                                onCancel: { playlistDownloads.cancel(manifest.id) }
-                            )
-                            .contextMenu {
-                                if [.queued, .preparing, .downloading].contains(manifest.status) {
-                                    Button {
-                                        playlistDownloads.cancel(manifest.id)
-                                    } label: {
-                                        Label("Cancel playlist download", systemImage: "xmark.circle")
-                                    }
-                                } else if downloadedCount < manifest.videos.count || !manifest.isPrepared {
-                                    Button {
-                                        playlistDownloads.resume(manifest.id)
-                                    } label: {
-                                        Label("Resume playlist download", systemImage: "arrow.clockwise")
-                                    }
-                                }
-                                Button(role: .destructive) {
-                                    pendingPlaylistRemovalID = manifest.id
-                                } label: {
-                                    Label("Delete playlist and downloads", systemImage: "trash")
-                                }
-                            }
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    pendingPlaylistRemovalID = manifest.id
-                                } label: {
-                                    Label("Delete playlist and downloads", systemImage: "trash")
-                                }
-                            }
-                            .disabled(isSelecting || playlistDownloads.removingPlaylistIDs.contains(manifest.id))
-                        }
-                    }
-                }
-
-                if !savedItems.isEmpty
-                    || (!isSearching && (scopedCount > 0 || selectedFolder != nil || totalCount == 0)) {
-                    Section {
-                        if savedItems.isEmpty && !isSearching {
-                            if scopedCount > 0 {
-                                ContentUnavailableView(
-                                    "Downloads Hidden",
-                                    systemImage: "hand.raised"
-                                )
-                                .frame(maxWidth: .infinity)
-                                .listRowBackground(Color.clear)
-                            } else {
-                                ContentUnavailableView(
-                                    "No Downloads",
-                                    systemImage: "arrow.down.circle"
-                                )
-                                .frame(maxWidth: .infinity)
-                                .listRowBackground(Color.clear)
-                            }
-                        }
-                        ForEach(savedItems) { item in
-                            savedItemRow(item)
-                                .tag(item.id)
-                        }
-                    } header: {
-                        savedHeader
-                    }
-                }
-
-                if isSearching && inProgress.isEmpty && visiblePlaylists.isEmpty && savedItems.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                }
-
-                if totalCount > 0 && selectedFolder == nil {
-                    Section {
-                        HStack {
-                            Label("Downloaded media", systemImage: "internaldrive")
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file))
-                                .foregroundStyle(.primary)
-                        }
-                        .font(.subheadline)
-                        .accessibilityElement(children: .combine)
+            }
+            if !savedItems.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSelecting ? "Done" : "Select") {
+                        isSelecting.toggle()
+                        selectedIDs.removeAll()
                     }
                 }
             }
-            .listStyle(.plain)
-            .overlay {
-                if showsNoDownloads {
-                    ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(MediaStyle.pageBackground)
-                }
-            }
-            .searchable(text: $searchText, prompt: "Search downloads")
-            .onChange(of: searchText) { _, _ in
-                selectedIDs.removeAll()
-                isSelecting = false
-            }
-            .scrollContentBackground(.hidden)
-            .background(MediaStyle.pageBackground)
-            .navigationTitle(isSelecting
-                             ? String(localized: "\(selectedIDs.count) selected")
-                             : (selectedFolder ?? String(localized: "Downloads")))
-            .toolbar {
-                if selectedFolder != nil && !isSelecting {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
-                                selectedFolder = nil
-                            }
-                        } label: {
-                            Image(systemName: "chevron.backward")
-                        }
-                        .accessibilityLabel("All Downloads")
-                    }
-                }
-                if !savedItems.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(isSelecting ? "Done" : "Select") {
-                            isSelecting.toggle()
-                            selectedIDs.removeAll()
-                        }
-                    }
-                }
-            }
+        }
+    }
+
+    private var downloadsWithAlerts: some View {
+        downloadsList
             .navigationDestination(for: AppNavigationRequest.Destination.self) { destination in
                 switch destination {
                 case .channel(let id): ChannelScreen(channelID: id)
@@ -376,10 +220,7 @@ struct DownloadsScreen: View {
             }
             .alert(
                 "Delete this video?",
-                isPresented: Binding(
-                    get: { pendingSingleDelete != nil },
-                    set: { if !$0 { pendingSingleDelete = nil } }
-                ),
+                isPresented: pendingSingleDeleteBinding,
                 presenting: pendingSingleDelete
             ) { item in
                 Button("Delete", role: .destructive) {
@@ -400,10 +241,7 @@ struct DownloadsScreen: View {
             }
             .alert(
                 "Delete Folder?",
-                isPresented: Binding(
-                    get: { pendingFolderDeletion != nil },
-                    set: { if !$0 { pendingFolderDeletion = nil } }
-                ),
+                isPresented: pendingFolderDeletionBinding,
                 presenting: pendingFolderDeletion
             ) { folder in
                 Button("Delete", role: .destructive) {
@@ -414,12 +252,13 @@ struct DownloadsScreen: View {
             } message: { folder in
                 Text("Downloads in “\(folder)” move back to the top level.")
             }
+    }
+
+    private var downloadsRoot: some View {
+        downloadsWithAlerts
             .confirmationDialog(
                 "Remove downloaded playlist?",
-                isPresented: Binding(
-                    get: { pendingPlaylistRemovalID != nil },
-                    set: { if !$0 { pendingPlaylistRemovalID = nil } }
-                ),
+                isPresented: pendingPlaylistRemovalBinding,
                 titleVisibility: .visible
             ) {
                 Button("Delete Playlist and Downloads", role: .destructive) {
@@ -470,6 +309,216 @@ struct DownloadsScreen: View {
                     .info("Downloads received player destination")
                 path.append(request.destination)
             }
+    }
+
+    private var pendingSingleDeleteBinding: Binding<Bool> {
+        Binding(get: { pendingSingleDelete != nil }, set: { if !$0 { pendingSingleDelete = nil } })
+    }
+
+    private var pendingFolderDeletionBinding: Binding<Bool> {
+        Binding(get: { pendingFolderDeletion != nil }, set: { if !$0 { pendingFolderDeletion = nil } })
+    }
+
+    private var pendingPlaylistRemovalBinding: Binding<Bool> {
+        Binding(get: { pendingPlaylistRemovalID != nil }, set: { if !$0 { pendingPlaylistRemovalID = nil } })
+    }
+
+    @ViewBuilder
+    private var foldersSection: some View {
+        if !isSearching && selectedFolder == nil {
+            Section {
+                ForEach(visibleFolders, id: \.self) { folder in
+                    folderRow(folder)
+                }
+            } header: {
+                foldersHeader
+            }
+        }
+    }
+
+    private func folderRow(_ folder: String) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
+                selectedFolder = folder
+            }
+        } label: {
+            HStack {
+                Label(folder, systemImage: "folder")
+                Spacer()
+                Text(verbatim: "\(folderCount(folder))")
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isSelecting)
+        .contextMenu {
+            Button {
+                folderNameField = folder
+                renamingFolder = folder
+                showsFolderPrompt = true
+            } label: {
+                Label("Rename Folder", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                pendingFolderDeletion = folder
+            } label: {
+                Label("Delete Folder", systemImage: "trash")
+            }
+        }
+    }
+
+    private var foldersHeader: some View {
+        HStack {
+            Text("Folders")
+            Spacer()
+            if !isSelecting {
+                Button {
+                    folderNameField = ""
+                    renamingFolder = nil
+                    showsFolderPrompt = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(minWidth: 32, minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("New Folder")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var transferQueueSection: some View {
+        if !inProgress.isEmpty && selectedFolder == nil {
+            Section {
+                ForEach(inProgress) { snapshot in
+                    transferRow(snapshot)
+                }
+            } header: {
+                HStack(spacing: 6) {
+                    Text("Transfer queue")
+                    Spacer()
+                    Image(systemName: "arrow.down.circle.fill")
+                        .symbolEffect(
+                            .pulse,
+                            options: reduceMotion ? .nonRepeating : .repeating,
+                            value: inProgress.count
+                        )
+                    Text(verbatim: "\(inProgress.count)")
+                        .contentTransition(.numericText())
+                }
+                .textCase(nil)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var playlistsSection: some View {
+        if !visiblePlaylists.isEmpty && selectedFolder == nil {
+            Section("Playlists") {
+                ForEach(visiblePlaylists) { manifest in
+                    playlistRow(manifest)
+                }
+            }
+        }
+    }
+
+    private func playlistRow(_ manifest: PlaylistDownloadManifest) -> some View {
+        let downloadedCount = downloadedCount(in: manifest)
+        let isActive = playlistDownloads.activePlaylistID == manifest.id
+        let currentVideoID = playlistDownloads.currentVideoID ?? ""
+        return DownloadedPlaylistRow(
+            manifest: manifest,
+            downloadedCount: downloadedCount,
+            currentVideoTitle: isActive
+                ? manifest.videos.first(where: { $0.id == currentVideoID })?.title
+                : nil,
+            currentVideoProgress: isActive
+                ? model.manager.progressByVideoID[currentVideoID] ?? 0
+                : 0,
+            isRemoving: playlistDownloads.removingPlaylistIDs.contains(manifest.id),
+            onResume: { playlistDownloads.resume(manifest.id) },
+            onCancel: { playlistDownloads.cancel(manifest.id) }
+        )
+        .contextMenu {
+            if manifest.status == .queued || manifest.status == .preparing || manifest.status == .downloading {
+                Button {
+                    playlistDownloads.cancel(manifest.id)
+                } label: {
+                    Label("Cancel playlist download", systemImage: "xmark.circle")
+                }
+            } else if downloadedCount < manifest.videos.count || !manifest.isPrepared {
+                Button {
+                    playlistDownloads.resume(manifest.id)
+                } label: {
+                    Label("Resume playlist download", systemImage: "arrow.clockwise")
+                }
+            }
+            Button(role: .destructive) {
+                pendingPlaylistRemovalID = manifest.id
+            } label: {
+                Label("Delete playlist and downloads", systemImage: "trash")
+            }
+        }
+        .swipeActions {
+            Button(role: .destructive) {
+                pendingPlaylistRemovalID = manifest.id
+            } label: {
+                Label("Delete playlist and downloads", systemImage: "trash")
+            }
+        }
+        .disabled(isSelecting || playlistDownloads.removingPlaylistIDs.contains(manifest.id))
+    }
+
+    @ViewBuilder
+    private var savedItemsSection: some View {
+        if !savedItems.isEmpty
+            || (!isSearching && (scopedCount > 0 || selectedFolder != nil || totalCount == 0)) {
+            Section {
+                if savedItems.isEmpty && !isSearching {
+                    if scopedCount > 0 {
+                        ContentUnavailableView(
+                            "Downloads Hidden",
+                            systemImage: "hand.raised"
+                        )
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                    } else {
+                        ContentUnavailableView(
+                            "No Downloads",
+                            systemImage: "arrow.down.circle"
+                        )
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                    }
+                }
+                ForEach(savedItems) { item in
+                    savedItemRow(item)
+                        .tag(item.id)
+                }
+            } header: {
+                savedHeader
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var storageSection: some View {
+        if totalCount > 0 && selectedFolder == nil {
+            Section {
+                HStack {
+                    Label("Downloaded media", systemImage: "internaldrive")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file))
+                        .foregroundStyle(.primary)
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     // MARK: - Saved section header (stats + sort)
