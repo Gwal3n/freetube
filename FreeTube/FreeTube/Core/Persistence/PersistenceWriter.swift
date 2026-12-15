@@ -59,7 +59,6 @@ actor PersistenceWriter {
         return (try? modelContext.fetchCount(FetchDescriptor<SubscriptionFeedEntry>())) ?? 0
     }
 
-    /// Latest successful cached channel refresh, independent of video publish order.
     func latestSubscriptionFeedRefreshDate() -> Date? {
         var descriptor = FetchDescriptor<SubscriptionFeedEntry>(
             sortBy: [SortDescriptor(\SubscriptionFeedEntry.refreshedAt, order: .reverse)]
@@ -68,8 +67,7 @@ actor PersistenceWriter {
         return (try? modelContext.fetch(descriptor))?.first?.refreshedAt
     }
 
-    /// Replaces only one successfully refreshed channel. Failed channels consequently retain
-    /// their last good rows, while a successful empty response correctly clears stale entries.
+    /// Replaces one channel; a failed refresh keeps its last rows.
     func replaceSubscriptionFeedChannel(channelID: String, videos: [Video], refreshedAt: Date) {
         let target = channelID
         let descriptor = FetchDescriptor<SubscriptionFeedEntry>(predicate: #Predicate { $0.channelID == target })
@@ -86,8 +84,7 @@ actor PersistenceWriter {
         try? modelContext.save()
     }
 
-    /// Refreshes only counts already present in the feed. A metadata-only pass must not change
-    /// publication estimates, row identity, pagination, or the order of the cached feed.
+    /// Refreshes counts without changing feed order.
     func updateSubscriptionFeedViewCounts(channelID: String, videos: [Video]) -> [String: Int] {
         let target = channelID
         let descriptor = FetchDescriptor<SubscriptionFeedEntry>(predicate: #Predicate { $0.channelID == target })
@@ -131,7 +128,6 @@ actor PersistenceWriter {
 
     // MARK: - WatchHistoryEntry
 
-    /// Bump `watchedAt` on a play, or insert a new row. One indexed-column fetch + one write.
     func upsertWatchHistory(
         videoID: String,
         title: String,
@@ -154,8 +150,7 @@ actor PersistenceWriter {
             if !channelID.isEmpty { existing.channelID = channelID }
             existing.thumbnailURL = thumbnailURL
             if saveProgress { existing.lastPosition = position }
-            // An immediate-open history entry must not erase a previously saved resume position
-            // or its duration before the new player item has reported a usable timeline.
+            // Don't erase progress before the new item reports a timeline.
             if saveProgress || duration > 0 { existing.duration = duration }
             existing.playlistID = playlistID
             existing.playlistTitle = playlistTitle
@@ -178,8 +173,7 @@ actor PersistenceWriter {
         NotificationCenter.default.post(name: .watchHistoryDidChange, object: nil)
     }
 
-    /// Stores lightweight playback progress without bumping `watchedAt`; opening a video controls
-    /// history ordering, while periodic transport ticks should not continuously reorder the list.
+    /// Progress updates don't bump `watchedAt`.
     func updateWatchProgress(
         videoID: String,
         position: TimeInterval,
@@ -214,8 +208,7 @@ actor PersistenceWriter {
         try? modelContext.save()
     }
 
-    /// Changes playlist context only for a history row that already exists. An asynchronous
-    /// restoration must never create an entry before the normal watch-time threshold.
+    /// Only for an existing history row; never creates one.
     func updateWatchHistoryPlaylistContext(
         videoID: String,
         playlistID: String?,
@@ -233,8 +226,7 @@ actor PersistenceWriter {
         try? modelContext.save()
     }
 
-    /// Fill a legacy History row after its channel is resolved on demand, without moving
-    /// the row to the top or overwriting its playback progress.
+    /// Backfills a legacy row's channel without reordering or losing progress.
     func updateWatchHistoryChannelID(videoID: String, channelID: String) {
         guard !channelID.isEmpty else { return }
         let target = videoID
@@ -244,8 +236,7 @@ actor PersistenceWriter {
         try? modelContext.save()
     }
 
-    /// Returns the locally stored resume point. Reads share this model actor so they never race a
-    /// periodic progress write or touch a `ModelContext` from the main actor.
+    /// Reads share the model actor with progress writes.
     func watchProgress(videoID: String) -> (position: TimeInterval, duration: TimeInterval)? {
         let target = videoID
         let descriptor = FetchDescriptor<WatchHistoryEntry>(predicate: #Predicate { $0.videoID == target })
@@ -265,8 +256,7 @@ actor PersistenceWriter {
         return result
     }
 
-    /// One history pass supplies both card progress bars and browse watch-status filters.
-    /// A missing key means the video has no local history entry.
+    /// Progress bars and watch-status filters in one history pass.
     func watchHistorySummary(videoIDs: [String]) -> WatchHistorySummary {
         var summary = WatchHistorySummary()
         for videoID in Set(videoIDs) {
@@ -316,9 +306,7 @@ actor PersistenceWriter {
     func searchWatchHistory(_ query: String) -> [WatchHistorySnapshot] {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !search.isEmpty else { return [] }
-        // Search the persisted collection, not just the pages currently displayed on screen.
-        // Filtering on the model actor preserves localized, case-insensitive matching without
-        // relying on a SwiftData predicate translation for localizedStandardContains.
+        // Filter on the model actor so localized matching works.
         return allWatchHistory().filter {
             $0.title.localizedStandardContains(search)
                 || $0.channelName.localizedStandardContains(search)
@@ -377,7 +365,6 @@ actor PersistenceWriter {
         NotificationCenter.default.post(name: .watchHistoryDidChange, object: nil)
     }
 
-    /// Removes resume positions and progress indicators without deleting the history list.
     func clearWatchProgress() {
         let descriptor = FetchDescriptor<WatchHistoryEntry>()
         guard let entries = try? modelContext.fetch(descriptor), !entries.isEmpty else { return }

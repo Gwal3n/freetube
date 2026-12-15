@@ -21,18 +21,13 @@ struct DownloadsScreen: View {
     @State private var sortBy: SortBy = .date
     @State private var sortDescending = true
     @State private var searchText = ""
-    /// Confirmation alert before deleting selected items in selection mode.
     @State private var showBulkDeleteConfirmation = false
-    /// When non-nil, the user tapped delete on a single row — confirm before removing.
     @State private var pendingSingleDelete: SavedItem?
     @State private var pendingPlaylistRemovalID: String?
-    /// The file sheet a row asked for: "Open in…" or "Save to Files".
     @State private var activeDownloadSheet: DownloadSheet?
     @State private var showsPhotosSavedNotice = false
     @State private var selectedFolder: String?
-    /// Download the folder picker is open for, or nil while it is closed.
     @State private var moveItem: SavedItem?
-    /// Folder names the user made, kept even while a folder holds no video.
     @State private var folderStore = DownloadFolderStore.shared
     @State private var folderNameField = ""
     @State private var showsFolderPrompt = false
@@ -79,7 +74,6 @@ struct DownloadsScreen: View {
             .filter { matchesSearch($0.title, $0.channelName, $0.videoID) })
     }
 
-    /// Folder names to show. Hidden inside a folder and while searching, so each list stays flat.
     private var visibleFolders: [String] {
         guard !isSearching, selectedFolder == nil else { return [] }
         return folderStore.allFolders
@@ -89,12 +83,10 @@ struct DownloadsScreen: View {
         store.entries.filter { $0.folder == folder }.count
     }
 
-    /// Downloads in the current scope, before the blocklist and the search narrow them.
     private var scopedCount: Int {
         store.entries.filter { $0.folder == selectedFolder }.count
     }
 
-    /// Nothing at all to show: no files, transfers or downloaded playlists, and not searching.
     private var showsNoDownloads: Bool {
         !isSearching && !isSelecting && totalCount == 0 && scopedCount == 0
             && inProgress.isEmpty && visiblePlaylists.isEmpty
@@ -125,7 +117,6 @@ struct DownloadsScreen: View {
         Set(store.entries.map(\.videoID))
     }
 
-    /// Count actual files once, even if a video belongs to several downloaded playlists.
     private var totalSize: Int64 { store.entries.reduce(0) { $0 + $1.fileSize } }
     private var totalCount: Int { store.entries.count }
 
@@ -272,8 +263,6 @@ struct DownloadsScreen: View {
                     }
                 }
 
-                // At the top level with every download filed in a folder, the folders above say
-                // where they are — an empty "Saved on device" section would only repeat it.
                 if !savedItems.isEmpty
                     || (!isSearching && (scopedCount > 0 || selectedFolder != nil || totalCount == 0)) {
                     Section {
@@ -371,7 +360,6 @@ struct DownloadsScreen: View {
                 }
             }
             .environment(\.editMode, .constant(isSelecting ? .active : .inactive))
-            // Glass-style action bar with just two pill buttons: Select all + Delete.
             .safeAreaInset(edge: .top) {
                 if isSelecting {
                     selectionActionBar
@@ -726,7 +714,6 @@ struct DownloadsScreen: View {
     }
 
     private func deleteSavedItem(_ item: SavedItem) {
-        // Posts `didChange`, so every list reloads.
         DownloadsStore.shared.delete(at: item.fileURL)
         selectedIDs.remove(item.id)
     }
@@ -744,7 +731,6 @@ struct DownloadsScreen: View {
 
     private func playLocal(_ item: SavedItem) {
         if item.isFromURL {
-            // URL files play straight from disk.
             player.loadLocalFile(
                 at: item.fileURL,
                 title: item.title,

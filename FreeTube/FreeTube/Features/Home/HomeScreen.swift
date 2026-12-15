@@ -18,8 +18,6 @@ struct HomeScreen: View {
     @AppStorage("incognitoHideLibrary") private var incognitoHideLibrary = false
     private let navigationLog = AppLog(subsystem: "com.leshko.freetube", category: "Navigation")
 
-    /// Recent search queries — same store the previous Search tab used. Stays here so the
-    /// host can do the upsert in `runSearch` (the field's submit fires on this view).
     @Query(sort: \SearchHistoryEntry.searchedAt, order: .reverse) private var history: [SearchHistoryEntry]
 
     var body: some View {
@@ -111,7 +109,6 @@ struct HomeScreen: View {
             .onChange(of: path) { oldPath, newPath in
                 navigationLog.info("Search path changed: \(oldPath.count, privacy: .public) → \(newPath.count, privacy: .public)")
             }
-            // Clearing the field, or Cancel (which clears it), returns to recent searches.
             .onChange(of: searchModel.query) { _, newValue in
                 guard newValue.trimmingCharacters(in: .whitespaces).isEmpty else { return }
                 searchModel.clearResults()
@@ -125,8 +122,6 @@ struct HomeScreen: View {
         }
     }
 
-    /// Pushes over the active search, as system apps do; going back returns to the same query and
-    /// results. Only the keyboard is resigned.
     private func openDestination(_ destination: AppNavigationRequest.Destination) {
         navigationLog.info("Search destination requested: \(String(describing: destination), privacy: .public)")
         UIApplication.shared.sendAction(
@@ -143,18 +138,14 @@ struct HomeScreen: View {
         navigationLog.info("Search destination appended; path count=\(path.count, privacy: .public)")
     }
 
-    /// Persists the trimmed query, then either opens a recognized YouTube URL or performs search.
     private func runSearch() async {
         await runSearch(query: searchModel.query)
     }
 
-    /// Runs the explicitly selected value so row taps cannot race focus or presentation updates.
     private func runSearch(query: String) async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         searchModel.query = trimmed
-        // Respond immediately; network completion must not later dismiss a keyboard the user
-        // has reopened to edit a different query.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         if UserPreferences().recordsSearchHistory {
             if let existing = history.first(where: { $0.key == SearchHistoryEntry.key(for: trimmed) }) {
@@ -178,17 +169,12 @@ struct HomeScreen: View {
             searchModel.clearResults()
             isSearchPresented = false
             player.load(directVideo)
-            // Give the resolution task created by `load` the first opportunity to start. Metadata
-            // is useful polish, but it must remain behind the playback-critical request.
             await Task.yield()
             if let metadata = await searchModel.metadata(forDirectVideoID: directVideo.id) {
                 player.enrichCurrentVideo(with: metadata)
             }
             return
         }
-        // Stock search: results replace the content while search stays active, with the query
-        // and Cancel in the field. Every search starts from the active field (recent searches
-        // only appear there), so results always appear in this one state.
         await searchModel.submit()
     }
 

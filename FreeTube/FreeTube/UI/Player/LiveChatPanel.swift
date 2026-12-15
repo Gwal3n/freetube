@@ -6,9 +6,7 @@ import SwiftUI
 @available(iOS 17.0, *)
 struct LiveChatPanel: View {
     private static let dismissalThreshold: CGFloat = 42
-    /// Stable pin target below the newest row so LazyVStack layout catch-up never undershoots.
     private static let bottomAnchorID = "liveChatBottomAnchor"
-    /// Keep following new messages while the user is roughly at the latest row.
     private static let pinToBottomSlack: CGFloat = 120
 
     @Environment(PlayerStateManager.self) private var player
@@ -31,8 +29,7 @@ struct LiveChatPanel: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var bottomContentInset: CGFloat {
-        // Home indicator plus a standard 16pt content margin so the last lines clear the
-        // device corner radius without a large empty band.
+        // Home indicator plus 16pt so the last lines clear the corner radius.
         max(PlayerLayoutMetrics.safeAreaInsets.bottom, 8) + 16
     }
 
@@ -84,8 +81,7 @@ struct LiveChatPanel: View {
                 .frame(width: isLandscape ? 0.5 : nil, height: isLandscape ? nil : 0.5)
         }
         .shadow(color: .black.opacity(0.28), radius: 14)
-        // Move the complete sheet after background/clipping so the material travels with the drag
-        // instead of leaving a parked rectangle over the feed (same as chapters).
+        // Move the complete sheet after applying its background and clipping.
         .offset(y: isLandscape ? 0 : max(0, dismissTranslation))
         .errorToast(Bindable(model).errorState)
         .task(id: model.videoID) {
@@ -99,7 +95,6 @@ struct LiveChatPanel: View {
             }
         }
         .onDisappear {
-            // Pause the poller while the sheet is gone; keep messages and continuation.
             model.stopPolling()
         }
     }
@@ -136,8 +131,7 @@ struct LiveChatPanel: View {
                     listScrollOffset = sample.topOffset
                     listOverscroll = sample.overscroll
                     isNearBottom = sample.isNearBottom
-                    // After a cancelled pull, retain compensation until the ScrollView finishes
-                    // its own snap-back; dropping it at touch-up would create a one-frame gap.
+                    // Keep compensation until the ScrollView finishes its own snap-back.
                     if isDraggingListSheet, listDismissOrigin == 0, sample.overscroll <= 0.5 {
                         isDraggingListSheet = false
                     }
@@ -192,9 +186,7 @@ struct LiveChatPanel: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
-                // Once the gesture hands off, the complete panel already follows the finger. Cancel
-                // the ScrollView's simultaneous visual rubber-band so the rows retain a constant
-                // distance from the header instead of appearing to travel twice as fast.
+                // Cancel the ScrollView's rubber band once the panel follows the finger.
                 .offset(y: isDraggingListSheet ? -listOverscroll : 0)
             }
             .scrollIndicators(.visible)
@@ -214,12 +206,11 @@ struct LiveChatPanel: View {
         }
     }
 
-    /// Coalesce drip ticks onto one post-layout pin so competing scroll animations do not stutter.
+    /// Coalesces drip ticks onto one post-layout pin.
     private func scheduleFollowBottom(proxy: ScrollViewProxy) {
         guard !isDraggingListSheet, isNearBottom else { return }
         followBottomTask?.cancel()
         followBottomTask = Task { @MainActor in
-            // Let LazyVStack measure the newly revealed row before scrolling.
             await Task.yield()
             guard !Task.isCancelled, !isDraggingListSheet, isNearBottom else { return }
             pinToBottom(proxy: proxy, animated: !reduceMotion)
@@ -227,8 +218,7 @@ struct LiveChatPanel: View {
     }
 
     private func pinToBottom(proxy: ScrollViewProxy, animated: Bool) {
-        // Short ease-out matches one-message height deltas from the smoothed drip. Longer
-        // springs were restarted on every append and read as hang-then-jump.
+        // Short ease-out matches one-message deltas from the drip.
         if animated {
             withAnimation(.easeOut(duration: 0.18)) {
                 proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
@@ -242,8 +232,7 @@ struct LiveChatPanel: View {
         }
     }
 
-    /// The list owns the gesture while it has content above it. As soon as it reaches the top,
-    /// continued downward travel is measured from that exact handoff point and moves the sheet.
+    /// The list owns the gesture until it reaches the top; further travel moves the sheet.
     private var listHandoffDismissGesture: some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .onChanged { value in
@@ -294,10 +283,8 @@ struct LiveChatPanel: View {
             }
     }
 
-    /// The header is outside the ScrollView, so this recognizer never competes with list scrolling.
     private var headerDragGesture: some Gesture {
-        // Measure against the screen rather than the moving panel. A local-space gesture changes
-        // its own coordinate system as `.offset` moves the sheet, producing visible oscillation.
+        // Measure against the screen; a local-space gesture moves with the sheet.
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .onChanged { value in
                 guard !isLandscape else { return }
@@ -313,9 +300,7 @@ struct LiveChatPanel: View {
                 headerDragStartExpansion = nil
                 let finalPosition = max(0, value.translation.height)
                 let projectedPosition = max(0, value.predictedEndTranslation.height)
-                // Both positions must remain beyond the threshold. An upward reversal projects
-                // back above it and therefore cancels, even if the sheet was previously pulled
-                // much farther down.
+                // An upward reversal cancels, even from far down.
                 if start == 0, finalPosition >= Self.dismissalThreshold,
                    projectedPosition >= Self.dismissalThreshold {
                     onDismiss()

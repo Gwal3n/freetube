@@ -4,21 +4,12 @@ import SwiftUI
 /// while the panel body re-evaluates.
 @available(iOS 17.0, *)
 final class PlayerPanelScroller {
-    /// Jump to a named scroll target. Used where an exact pixel offset is unavailable (iOS 17).
+    /// Jump to a named target where an exact offset is unavailable (iOS 17).
     var scrollToID: ((String, UnitPoint) -> Void)?
-    /// Move to an exact content offset. Installed on iOS 18 so a folded branch can clear the
-    /// sticky comments heading without a spacer that changes the row's layout.
+    /// Move to an exact offset (iOS 18).
     var scrollToOffset: ((CGFloat) -> Void)?
-    /// Scroll distance consumed by collapsing the expanded player into its compact surface.
-    /// Comment rows are measured inside the padding that counteracts this collapse, so the
-    /// offset that lifts a row to the top of the panel has to include it.
     var collapseRange: CGFloat = 0
-    /// Distance the panel has scrolled, header collapse included. Row anchors are measured in
-    /// the same content space the padding above holds still, so subtracting this range from it
-    /// leaves the content top the reader can actually see.
     var contentOffset: CGFloat = 0
-    /// Each comment row's top in the panel's content space. The tree reports these as it lays
-    /// out; only the row being folded is read, so no view observes the collection.
     private var rowAnchors: [String: CGFloat] = [:]
 
     func setAnchor(_ contentY: CGFloat, for id: String) {
@@ -29,14 +20,10 @@ final class PlayerPanelScroller {
         rowAnchors.removeAll(keepingCapacity: true)
     }
 
-    /// Bring a row, measured in the panel's content coordinate space, to `clearance` points
-    /// below the top of the panel, but only while it sits above the visible content. Returns
-    /// false when no pixel-offset control is installed, so the caller can fall back to a named
-    /// target.
+    /// Brings a row that is above the visible content to `clearance` points below the top.
     @discardableResult
     func scrollToAnchor(_ id: String, clearance: CGFloat) -> Bool {
         guard let contentY = rowAnchors[id] else { return false }
-        // A row the reader can already see keeps them where they are.
         guard contentY < max(0, contentOffset - collapseRange) + clearance else { return true }
         guard let scrollToOffset = scrollToOffset else { return false }
         scrollToOffset(max(0, collapseRange + contentY - clearance))

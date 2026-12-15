@@ -1,32 +1,26 @@
 import Foundation
 import YouTubeKit
 
-/// Maps YouTubeKit response types into the app's domain models. Lives in `Core/Networking/` per
-/// CLAUDE.md §6 — services use these helpers; nothing outside this folder should see YouTubeKit types.
+/// Maps YouTubeKit types into the app's domain models.
 nonisolated enum Mappers {
 
     // MARK: - Thumbnails
 
-    /// Largest thumbnail (last in the array per YouTubeKit's sort order).
     static func bestThumbnailURL(_ thumbnails: [YTThumbnail]) -> URL? {
         thumbnails.last?.url
     }
 
     // MARK: - Videos
 
-    /// Returns nil for members-only listings. Anonymous playback cannot open them, so search,
-    /// channel tabs, playlists, and the subscription feed must never surface them.
+    /// Nil for members-only listings, which anonymous playback cannot open.
     static func video(from yt: YTVideo) -> Video? {
         guard !isMembersOnlyListing(yt) else { return nil }
-        // Parse display timeLength — YouTubeKit rejects three-part stamps like "1:02:03".
         let duration = Self.duration(from: yt.timeLength)
-        // Empty Shorts lockup thumbs → canonical hqdefault CDN URL.
         let thumb = bestThumbnailURL(yt.thumbnails) ?? canonicalThumbnailURL(for: yt.videoId)
         return Video(
             id: yt.videoId,
             title: yt.title ?? "",
             channelID: yt.channel?.channelId ?? "",
-            // Playlist lockups sometimes put a view-count label in the channel slot.
             channelName: channelName(from: yt.channel?.name),
             channelThumbnailURL: bestThumbnailURL(yt.channel?.thumbnails ?? []),
             thumbnailURL: thumb,
@@ -48,7 +42,7 @@ nonisolated enum Mappers {
         return looksLikeRelativeAge(views)
     }
 
-    /// Relative upload ages YouTube puts in `publishedTimeText` / lockup date parts.
+    /// Relative upload ages from `publishedTimeText` / lockup date parts.
     static func looksLikeRelativeAge(_ text: String) -> Bool {
         let lower = text.lowercased()
         if lower.contains("view") { return false }
@@ -82,15 +76,12 @@ nonisolated enum Mappers {
         return name
     }
 
-    /// Canonical YouTube CDN thumbnail. `hqdefault` is 480×360 and is always available for any
-    /// public video — used as a fallback when YouTubeKit doesn't populate the thumbnails array.
+    /// Canonical CDN thumbnail used when YouTube sends no thumbnails.
     static func canonicalThumbnailURL(for videoID: String) -> URL? {
         URL(string: "https://i.ytimg.com/vi/\(videoID)/hqdefault.jpg")
     }
 
-    /// Search/live rows use `shortViewCountText` as either `"1.2M views"` or `"1.2K watching"`.
-    /// Digits-only stripping of `"1.2K watching"` wrongly yields `12`; route through the
-    /// abbreviated parser after rejecting relative-age lockup noise.
+    /// Live rows read "1.2K watching", so reject relative-age text before parsing.
     private static func parseViewCount(_ text: String?) -> Int? {
         guard let text else { return nil }
         guard !looksLikeRelativeAge(text) else { return nil }
@@ -113,8 +104,7 @@ nonisolated enum Mappers {
         )
     }
 
-    /// Parses abbreviated count strings (`"1.2M subscribers"`, `"5 videos"`, bare numbers).
-    /// Strip plural suffixes first so `"subscribers"` does not leave a dangling `"s"`.
+    /// Parses abbreviated counts (`"1.2M subscribers"`, `"5 videos"`, bare numbers).
     static func parseAbbreviatedCount(_ raw: String?) -> Int? {
         guard let raw, !raw.isEmpty else { return nil }
         let lower = raw.lowercased()
@@ -133,9 +123,7 @@ nonisolated enum Mappers {
         }
         stripped = stripped.trimmingCharacters(in: .whitespaces)
 
-        // Some locales emit non-breaking spaces in counts ("1 234"); normalise everything
-        // whitespace-like to plain space, then drop spaces entirely after we've handled the
-        // suffix.
+        // Some locales emit non-breaking spaces in counts.
         stripped = stripped.replacingOccurrences(of: "\u{00A0}", with: " ")
 
         guard let last = stripped.last else { return nil }
@@ -145,8 +133,6 @@ nonisolated enum Mappers {
         case "m": multiplier = 1_000_000
         case "b": multiplier = 1_000_000_000
         default:
-            // Plain digit string with separators — strip commas, dots-as-thousands, and any
-            // remaining whitespace, then convert.
             let digits = stripped
                 .replacingOccurrences(of: ",", with: "")
                 .replacingOccurrences(of: " ", with: "")

@@ -44,7 +44,6 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
     private var horizontalSeekIsLive = false
     private var horizontalSeekPeakVelocity: CGFloat = 0
     private var isHoldingForSpeed = false
-    /// Long-press notice only; rate is never changed while the current item is live.
     private var isShowingLiveHoldNotice = false
     private var isLivePlayback = false
     private var holdForSpeedEnabled: Bool
@@ -103,9 +102,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
         self.onRestoreFromPictureInPicture = onRestoreFromPictureInPicture
     }
 
-    /// AVPlayerViewController owns the automatic PiP controller privately. Temporarily disabling
-    /// PiP is its public way to close that presentation when the inline player is explicitly
-    /// reopened; eligibility is restored on the following main-actor turn for future backgrounds.
+    /// AVPlayerViewController's public way to close automatic PiP.
     func dismissPiPIfRequested(on controller: AVPlayerViewController, request: Int) {
         guard request != lastPiPDismissalRequest else { return }
         lastPiPDismissalRequest = request
@@ -235,8 +232,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
         twoFingerPan.maximumNumberOfTouches = 2
         twoFingerPan.cancelsTouchesInView = false
         twoFingerPan.delegate = self
-        // A genuine stationary tap still plays/pauses. Any recognized pinch or two-finger
-        // movement permanently fails that tap for this touch sequence, including on release.
+        // A pinch or two-finger move cancels this tap for the whole touch.
         twoFingerTap.require(toFail: pinch)
         twoFingerTap.require(toFail: twoFingerPan)
 
@@ -257,9 +253,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
         gestures = [continuationTap, longPress, horizontalPan, pinch, twoFingerPan, twoFingerTap, singleTap]
         gestures.forEach { rootView.addGestureRecognizer($0) }
         deferNativeSingleTaps(in: rootView, until: [singleTap, continuationTap, longPress, horizontalPan])
-        // AVKit may finish installing its private control hierarchy after `makeUIViewController`
-        // returns. Re-scan on the next main-actor turn so those late recognizers get the same
-        // failure dependency.
+        // AVKit installs some recognizers after makeUIViewController returns; rescan next turn.
         Task { @MainActor [weak self, weak rootView, weak singleTap, weak longPress, weak horizontalPan] in
             await Task.yield()
             guard let self, let rootView, let singleTap, let longPress, let horizontalPan else { return }
@@ -356,8 +350,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func didPinch(_ gesture: UIPinchGestureRecognizer) {
         guard isZoomEnabled, let view = gestureView, let window = view.window else { return }
-        // Measure in the unscaled window: using the transformed video's local coordinates
-        // feeds the applied zoom back into the next sample and makes panning accelerate/jump.
+        // Measure in the unscaled window so applied zoom does not feed back into panning.
         let center = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
         let location = gesture.location(in: window)
         onZoomPinch(gesture.scale, CGPoint(x: location.x - center.x, y: location.y - center.y), gesture.state)
@@ -393,8 +386,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
                   let player,
                   player.currentItem?.status == .readyToPlay else { return }
             if isLivePlayback {
-                // Live HLS does not honour temporary rate changes; keep the hold gesture so a
-                // quiet notice can explain why nothing sped up.
+                // Live HLS ignores temporary rate changes.
                 isShowingLiveHoldNotice = true
                 onLiveHoldNotice(true)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -483,10 +475,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
                 horizontalSeekPeakVelocity,
                 abs(gesture.velocity(in: view).x)
             )
-            // Slow movement retains the familiar seconds-based precision. As velocity rises,
-            // blend toward a duration-relative range so the same decisive flick can traverse a
-            // useful portion of a long video. Peak velocity keeps that scale stable while the
-            // finger naturally decelerates before release.
+            // Blend from seconds to a duration-relative range as velocity rises.
             let rawVelocityProgress = min(
                 max((TimeInterval(horizontalSeekPeakVelocity) - 450) / 1_550, 0),
                 1
@@ -551,8 +540,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     private func beginSeekSession(with interval: TimeInterval, isForward: Bool) {
         seekSessionTotal = interval
-        // Once the initial double tap succeeds, count every following tap individually. Keeping
-        // the double-tap recognizer enabled would make taps three and four trigger both recognizers.
+        // Disable the double tap so later taps do not trigger both recognizers.
         singleTapGesture?.isEnabled = false
         continuationTapGesture?.isEnabled = true
         showFeedback(
@@ -609,9 +597,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
         seekForward: Bool
     ) {
         guard let view = feedbackView else { return }
-        // A fresh gesture must take ownership from an in-flight fade immediately. Otherwise the
-        // old animation can keep driving the presentation layer toward zero after a later tap has
-        // restored the model alpha, making rapid seek feedback flicker or disappear.
+        // Stop an in-flight fade before starting a new one.
         outlinedFeedbackLabel?.layer.removeAllAnimations()
         seekChevronView?.layer.removeAllAnimations()
 
@@ -622,8 +608,7 @@ final class PlayerGestureCoordinator: NSObject, UIGestureRecognizerDelegate {
             x: view.bounds.width * horizontalFraction,
             y: view.bounds.height * 0.5
         )
-        // The text and two individually drawn chevrons form one unbacked, edge-biased
-        // notice. Keep the whole group inside the video on narrow portrait screens.
+        // Keep the feedback group inside narrow portrait screens.
         let groupX = min(max(center.x, 62), max(62, view.bounds.width - 62))
         label.center = CGPoint(x: groupX + (seekForward ? -21 : 21), y: center.y)
         label.alpha = 1

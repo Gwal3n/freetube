@@ -3,7 +3,6 @@ import UIKit
 
 import Kingfisher
 
-/// Crops one frame from YouTube's storyboard sprite sheet while the user previews a seek target.
 @available(iOS 17.0, *)
 struct StoryboardPreview: View {
     let tile: VideoStoryboard.Tile
@@ -65,8 +64,7 @@ struct StoryboardPreview: View {
     }
 }
 
-/// Audio-only seeks keep the same compact preview geometry, but never request moving storyboard
-/// frames. The artwork is the static video thumbnail already used by the audio player surface.
+/// Audio-only keeps the same geometry, using the static thumbnail.
 @available(iOS 17.0, *)
 struct AudioOnlySeekPreview: View {
     let artwork: UIImage?
@@ -114,8 +112,6 @@ struct AudioOnlySeekPreview: View {
     }
 }
 
-/// The target time with its chapter beside it. The time never truncates; the chapter takes
-/// what is left of a row slightly wider than the tile and truncates there.
 private func seekPreviewTimeLabel(
     _ time: TimeInterval,
     chapterTitle: String?,

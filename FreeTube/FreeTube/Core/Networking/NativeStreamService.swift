@@ -10,9 +10,7 @@ protocol NativeStreamServicing: Sendable {
     func resolve(video: Video, quality: VideoQuality) async throws -> NativeStreamResult
     func resolveProgressive(video: Video, quality: VideoQuality) async throws -> NativeStreamResult
     func resolvePaired(video: Video, quality: VideoQuality) async throws -> NativeStreamResult
-    /// Local VISIONOS caption track list without resolving a playable stream.
     func fetchCaptionTracks(videoID: String) async -> [VideoCaptionTrack]
-    /// Best-effort download sizes per quality from the same extractor the download uses.
     func estimatedSizes(for video: Video) async -> [VideoQuality: Int64]
 
     func invalidateCachedPrimaryStream(videoID: String, quality: VideoQuality) async
@@ -36,7 +34,6 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         await cache.remove(videoID: videoID, formatID: "native-\(quality.rawValue)")
     }
 
-    /// Discovers anonymous caption tracks for a downloaded video without starting playback.
     func fetchCaptionTracks(videoID: String) async -> [VideoCaptionTrack] {
         let youtube = YouTube(videoID: videoID, methods: [.local])
         return await sourceCaptionTracks(from: youtube, videoID: videoID)
@@ -106,7 +103,6 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         return sizes
     }
 
-    /// Signed stream URLs carry their byte count as `clen`; the bitrate is the fallback.
     private static func bytes(of stream: FreeTubeStreamKit.Stream, duration: TimeInterval?) -> Int64? {
         if let declared = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "clen" })?.value.flatMap(Int64.init), declared > 0 {
@@ -119,19 +115,15 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         return Int64(value)
     }
 
-    /// Returns an HLS, progressive video, or audio-only URL suitable for `AVPlayer`.
     func resolve(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
         try await resolve(video: video, quality: quality, progressiveOnly: false)
     }
 
-    /// Experimental high-rate path. Never accepts an HLS playlist or downloads a file.
     func resolveProgressive(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
         guard !video.isLive else { throw YouTubeServiceError.streamExtractionFailed }
         return try await resolve(video: video, quality: quality, progressiveOnly: true)
     }
 
-    /// Tries separate native MP4 video and M4A audio after an HLS candidate was rejected.
-    /// This is a distinct fallback so the fast HLS-first launch does not decipher streams.
     func resolvePaired(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
         guard !video.isLive, quality != .audioOnly else {
             throw YouTubeServiceError.streamExtractionFailed
@@ -190,7 +182,6 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         let youtube = YouTube(videoID: videoID, methods: [.local])
 
         do {
-            // Prefer HLS without running the JS signature solver. Audio-only needs a separate rendition.
             if !progressiveOnly, quality == .audioOnly,
                let hls = try await hlsManifestURL(from: youtube, videoID: videoID, isLive: video.isLive) {
                 do {
@@ -234,8 +225,6 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
                 let audioLanguageStartedAt = Date()
                 let originalAudioLanguageCode = try? await youtube.originalAudioLanguageCode
                 log.info("Native source-audio lookup for \(videoID, privacy: .public) took \(Date().timeIntervalSince(audioLanguageStartedAt), privacy: .public)s")
-                // The already-fetched player response carries videoDetails.title. Browsing
-                // responses can instead contain a title translated for the device locale.
                 let originalTitle = (try? await youtube.metadata)?.title
                 await cache.set(
                     videoID: videoID,
@@ -284,11 +273,7 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             }
 
             if let selected {
-                // Wait out YouTube's preroll gating the same way playback does: a request before
-                // `availableAt` can fail with 403 for the lifetime of the returned URL.
                 try await selected.waitUntilAvailable()
-                // The active HLS item already supplied these fields. A high-rate source switch
-                // must not pay for extra metadata requests or reset captions/chapters.
                 let storyboard: VideoStoryboard? = progressiveOnly ? nil : await storyboard(from: youtube, videoID: videoID)
                 let captionTracks: [VideoCaptionTrack] = progressiveOnly ? [] : await sourceCaptionTracks(from: youtube, videoID: videoID)
                 let originalTitle: String? = progressiveOnly ? nil : (try? await youtube.metadata)?.title
@@ -372,7 +357,6 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             originalAudioLanguageCode: originalAudioLanguageCode, originalTitle: originalTitle,
             mimeTypeOverride: "video/mp4"
         )
-        // A later HLS rejection can reuse a pair already extracted by the normal path.
         if includeMetadata && cacheKey != "native-paired-\(quality.rawValue)" {
             await cache.set(
                 videoID: videoID, formatID: "native-paired-\(quality.rawValue)",
@@ -432,7 +416,6 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         }
     }
 
-    /// Visitor-backed visionOS HLS probe; nil falls through to progressive; rethrows cancellation.
     private func hlsManifestURL(from youtube: YouTube, videoID: String, isLive: Bool) async throws -> URL? {
         let visitorStartedAt = Date()
         do {

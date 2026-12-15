@@ -2,7 +2,6 @@ import SwiftUI
 
 import Kingfisher
 
-/// The presentation-only header shown beneath the player surface.
 @available(iOS 17.0, *)
 struct PlayerMetadataHeader<Actions: View>: View {
     let video: Video
@@ -61,8 +60,6 @@ struct PlayerMetadataHeader<Actions: View>: View {
                                     fullVideoBadge
                                 }
                                 Spacer(minLength: 0)
-                                // Same trailing column as the Up Next and Comments chevrons,
-                                // centred on the title's first line.
                                 DisclosureChevron(isExpanded: isDetailsExpanded)
                                     .foregroundStyle(.secondary)
                                     .frame(width: MediaStyle.actionSize, height: titleLineHeight)
@@ -123,7 +120,6 @@ struct PlayerMetadataHeader<Actions: View>: View {
         }
     }
 
-    /// Offline is concatenated into the title Text so it follows the last glyph, not a mid-line HStack slot.
     private func title(_ value: String) -> Text {
         let titleText = Text(value)
             .font(fontPreset.font(.title3, weight: .semibold))

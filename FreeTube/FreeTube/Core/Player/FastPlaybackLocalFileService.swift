@@ -38,9 +38,6 @@ final class FastPlaybackLocalFileService {
 
     typealias ProgressHandler = @MainActor @Sendable (ProgressUpdate) -> Void
 
-    /// The indicator has one byte counter for the complete video + audio transfer. `clen`
-    /// can supply both sizes before either transfer starts; if it does not, the indicator
-    /// stays indeterminate until the second size is known rather than showing a false percentage.
     @MainActor
     private final class ProgressAccumulator {
         private let onProgress: ProgressHandler
@@ -105,8 +102,6 @@ final class FastPlaybackLocalFileService {
         }
     }
 
-    /// Keep enough space for both input files and their exported copy. This is a per-request
-    /// ceiling, not a persistent cache: iOS may remove temporary files after app termination.
     private static let maximumMediaBytes: Int64 = 1_000_000_000
     private static let reservedBytes: Int64 = 200_000_000
     private static let log = AppLog(subsystem: "com.leshko.freetube", category: "FastPlaybackLocalFileService")
@@ -200,9 +195,6 @@ final class FastPlaybackLocalFileService {
         var audioEnd = audioDuration
         if let referenceDuration, referenceDuration.isFinite, referenceDuration > 10,
            abs(sourceEnd - referenceDuration) > max(2, referenceDuration * 0.05) {
-            // YouTube's URLs and the working HLS item independently agree on the length,
-            // while AVFoundation can report a doubled range for these adaptive files. Only
-            // use the URL durations if both tracks are proven to end there; never blindly halve.
             guard let videoHint, let audioHint,
                   sourceEnd > referenceDuration * 1.8,
                   sourceEnd < referenceDuration * 2.2,
@@ -326,8 +318,6 @@ final class FastPlaybackLocalFileService {
             }
         }
 
-        // A single long-lived media response can be paced close to playback speed. Use the
-        // validated ranged transport for both tracks, retaining the single-request fallback.
         var usedRanges = false
         if let declaredLength, declaredLength > 64 * 1024 {
             do {
@@ -374,8 +364,6 @@ final class FastPlaybackLocalFileService {
         let session = ExportSessionBox(exporter)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                // Read the exporter's result on the queue that reports it: hopping to the main actor
-                // would carry the non-Sendable session across, and a continuation resumes anywhere.
                 session.session.exportAsynchronously {
                     switch session.session.status {
                     case .completed:
@@ -392,8 +380,6 @@ final class FastPlaybackLocalFileService {
         }
     }
 
-    /// Carries the export session across the cancellation handler's `@Sendable` closures; the
-    /// session is only ever used for its own status and cancel calls.
     private nonisolated final class ExportSessionBox: @unchecked Sendable {
         let session: AVAssetExportSession
 
@@ -407,7 +393,6 @@ final class FastPlaybackLocalFileService {
         return (attributes[.size] as? NSNumber)?.int64Value ?? 0
     }
 
-    /// Reads only the non-secret duration field from a signed media URL; never log the URL.
     private static func durationHint(of url: URL) -> Double? {
         guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "dur" })?.value,
@@ -415,7 +400,6 @@ final class FastPlaybackLocalFileService {
         return duration
     }
 
-    /// Verify compressed samples near `end` (headers alone can pass readiness then go black).
     private static func containsSamples(
         in asset: AVAsset,
         track: AVAssetTrack,

@@ -23,7 +23,6 @@ struct ChannelScreen: View {
         _model = State(wrappedValue: ChannelViewModel(channelID: channelID))
     }
 
-    /// Collapsing header above a paged horizontal `ScrollView` of vertical tab lists.
     var body: some View {
         ZStack(alignment: .top) {
             MediaStyle.pageBackground.ignoresSafeArea()
@@ -53,8 +52,6 @@ struct ChannelScreen: View {
         .toolbar {
             channelActionsToolbar
         }
-        // The system bar stays transparent: iOS 26 renders even a solid toolbar background as gray
-        // glass. `navigationBarBackdrop` paints the opaque page color behind it instead.
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task { await model.load() }
@@ -76,9 +73,6 @@ struct ChannelScreen: View {
         .errorToast(Bindable(model).errorState)
     }
 
-    /// Zero-height view at the top of the safe area whose background extends up through the
-    /// navigation bar and status bar, covering the collapsed header with the same opaque color
-    /// as the pinned tab bar.
     private var navigationBarBackdrop: some View {
         Color.clear
             .frame(maxWidth: .infinity)
@@ -93,7 +87,6 @@ struct ChannelScreen: View {
         model.details.map(availableTabs(for:)) ?? []
     }
 
-    /// Tapping a tab writes the selection and moves the pager; swiping the pager writes it back.
     private var pagerSelection: Binding<String?> {
         Binding(
             get: { pagerState.selectedTab.id },
@@ -115,8 +108,6 @@ struct ChannelScreen: View {
             LazyHStack(spacing: 0) {
                 ForEach(tabs) { tab in
                     page(details, tab: tab)
-                        // Exactly one page wide, so paging lands cleanly and the fractional
-                        // position derived from the offset is meaningful.
                         .containerRelativeFrame(.horizontal)
                         .id(tab.id)
                 }
@@ -141,7 +132,6 @@ struct ChannelScreen: View {
                 Color.clear.preference(key: ChannelPageWidthKey.self, value: geometry.size.width)
             }
         }
-        // Consumed only where the exact API below is unavailable, so the two never fight.
         .onPreferenceChange(ChannelPagerOffsetKey.self) { value in
             if #unavailable(iOS 18.0) { pagerState.pagerOffset = value }
         }
@@ -157,11 +147,7 @@ struct ChannelScreen: View {
     private func page(_ details: ChannelDetails, tab: ChannelProfileTab) -> some View {
         ScrollView(.vertical) {
             VStack(spacing: 0) {
-                // Reserves the header's footprint, plus a little air so the first row isn't
-                // crowded against the tab bar. The header is drawn over the top of this.
                 Color.clear.frame(height: pagerState.headerTotalHeight + ChannelProfileMetrics.contentTopInset)
-                // Reserve only enough content for the header to collapse. A full viewport here
-                // adds the tab bar and top inset again, letting short tabs scroll into blank space.
                 channelContent(details, tab: tab)
                     .frame(
                         maxWidth: .infinity,
@@ -181,7 +167,6 @@ struct ChannelScreen: View {
                 }
             }
             .background {
-                // Pulls start with the header expanded; the gap opens just below it.
                 PullRefreshRing(
                     placement: .enclosingScrollView,
                     topOffset: pagerState.headerTotalHeight + ChannelProfileMetrics.contentTopInset / 2
@@ -191,7 +176,6 @@ struct ChannelScreen: View {
                 .allowsHitTesting(false)
             }
         }
-        // The header is drawn over the top of each page; start the indicator below it.
         .contentMargins(
             .top,
             max(0, pagerState.headerTotalHeight - pagerState.headerOffset),
@@ -246,7 +230,6 @@ struct ChannelScreen: View {
                     }
                 }
         }
-        // Opaque, because the pages scroll underneath it rather than below it.
         .background(MediaStyle.pageBackground)
         .offset(y: -pagerState.headerOffset)
         .onPreferenceChange(ChannelHeaderHeightKey.self) { pagerState.headerContentHeight = $0 }
@@ -318,8 +301,6 @@ struct ChannelScreen: View {
     }
 
     private func selectTab(_ tab: ChannelProfileTab) {
-        // Before the pager moves, not after — the destination has to already be at the header's
-        // height by the time it slides into view.
         pagerState.alignPages(currentTabs, excluding: pagerState.selectedTab)
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
             pagerState.selectedTab = tab
@@ -366,7 +347,6 @@ struct ChannelScreen: View {
 
             if videos.isEmpty,
                (!model.hasLoadedVideos(for: videoSort) || model.isLoadingVideos(for: videoSort)) {
-                // List has no intrinsic height inside ScrollView — bound to six compact rows.
                 MediaListPlaceholder()
                     .frame(height: 6 * (81 + MediaStyle.listRowInsets.top + MediaStyle.listRowInsets.bottom))
                     .padding(.horizontal, 16)
@@ -399,8 +379,6 @@ struct ChannelScreen: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
                 .padding(.bottom, 24)
-                // Parent pages use a tall minHeight for header collapse; without this the
-                // unavailable view fills that height and centers its label near the bottom.
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             LazyVStack(spacing: 10) {
@@ -479,7 +457,6 @@ struct ChannelScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// About rows use a "Joined" label, so strip a leading "Joined" from the raw panel string.
     private func joinedDateValue(_ text: String?) -> String? {
         guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
@@ -576,7 +553,7 @@ struct ChannelScreen: View {
 
 // MARK: - Scroll tracking
 
-/// Scroll-view geometry for the tab underline (GeometryReader probes miss lazy-stack updates).
+/// Scroll-view geometry for the tab underline.
 @available(iOS 17.0, *)
 private struct PagerScrollGeometry: ViewModifier {
     let state: ChannelPagerState
@@ -611,8 +588,6 @@ private struct PageScrollAlignment: ViewModifier {
         if #available(iOS 18.0, *) {
             PageScrollAlignmentBody(request: request, content: content)
         } else {
-            // iOS 17 has no way to set a scroll view's offset to an arbitrary value, so the header
-            // falls back to interpolating toward the incoming page instead of the page moving.
             content
         }
     }
@@ -636,8 +611,6 @@ private struct PageScrollAlignmentBody<Content: View>: View {
     private func apply() {
         guard let request, request.token > appliedToken else { return }
         appliedToken = request.token
-        // Unanimated on purpose: this page is off screen or a sliver wide, and the whole point is
-        // that the move is never seen.
         position.scrollTo(y: request.y)
     }
 }

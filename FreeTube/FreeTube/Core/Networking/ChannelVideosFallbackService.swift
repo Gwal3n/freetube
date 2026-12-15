@@ -14,7 +14,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         self.session = session ?? AnonymousURLSession.make()
     }
 
-    /// Per-channel continuation state; presence also means this fetcher owns pagination.
     private actor State {
         private var continuations: [String: String] = [:]
         func get(_ key: String) -> String? { continuations[key] }
@@ -28,12 +27,10 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         func contains(_ key: String) -> Bool { continuations[key] != nil }
     }
 
-    /// True when pagination for this channel already routes through this fetcher.
     func hasPendingContinuation(channelID: String, cacheKey: String? = nil) async -> Bool {
         await state.contains(cacheKey ?? channelID)
     }
 
-    /// Fetches the Videos or Live tab with a raw browse POST and stores its continuation token.
     func fetchVideos(
         channelID: String,
         params: String,
@@ -41,7 +38,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         sort: ChannelVideoSort = .newest,
         tabPath: String = "videos"
     ) async throws -> ChannelTab<Video> {
-        // Popular/Oldest need a per-response sort token discovered from the Newest Videos surface.
         if sort != .newest {
             let discovery = try await sendBrowse(
                 body: Self.initialBrowseBody(channelID: channelID, params: ChannelVideoSort.newest.requestParameters),
@@ -89,7 +85,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
 
     // MARK: - Networking
 
-    /// Single shared POST path used by both `fetchVideos` and `fetchContinuation`.
     private func sendBrowse(
         body: Data,
         channelID: String,
@@ -134,7 +129,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
 
     // MARK: - Request bodies
 
-    /// Initial-page body, shaped like YouTubeKit's `getChannelVideosHeaders`.
     private static func initialBrowseBody(channelID: String, params: String) -> Data {
         let payload: [String: Any] = [
             "context": [
@@ -148,7 +142,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         return (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
     }
 
-    /// Continuation body; same endpoint as the initial fetch, with the stored token.
     private static func continuationBody(token: String) -> Data {
         let payload: [String: Any] = [
             "context": [
@@ -186,7 +179,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
             let actions = dict["onResponseReceivedActions"] as? [[String: Any]]
         else { return ([], nil) }
 
-        // Sort changes emit two reload commands; pick the one that holds videos.
         for action in actions {
             let container = (action["appendContinuationItemsAction"] as? [String: Any])
                 ?? (action["reloadContinuationItemsCommand"] as? [String: Any])
@@ -212,7 +204,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         return (((chips[sort.chipIndex]["tapCommand"] as? [String: Any])?["innertubeCommand"] as? [String: Any])?["continuationCommand"] as? [String: Any])?["token"] as? String
     }
 
-    /// Walks to the requested tab's items; accepts both video shapes.
     static func decodeVideosTab(root: Any, channelID: String, tabPath: String) -> (videos: [Video], continuation: String?) {
         guard
             let dict = root as? [String: Any],
@@ -220,7 +211,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
                 .flatMap({ ($0 as? [String: Any])?["tabs"] }) as? [[String: Any]]
         else { return ([], nil) }
 
-        // Only use the selected tab when YouTube omits its URL.
         let contentTab = tabs.first { tab in
             guard let renderer = tab["tabRenderer"] as? [String: Any] else { return false }
             let url = (((renderer["endpoint"] as? [String: Any])?["commandMetadata"] as? [String: Any])?["webCommandMetadata"] as? [String: Any])?["url"] as? String
@@ -239,7 +229,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         return extractVideos(from: items, channelID: channelID)
     }
 
-    /// Shared walker for the initial grid and continuation item arrays.
     private static func extractVideos(from items: [[String: Any]], channelID: String) -> (videos: [Video], continuation: String?) {
         var videos: [Video] = []
         var continuation: String?
@@ -260,7 +249,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         return (videos, continuation)
     }
 
-    /// Legacy `videoRenderer` extractor. Same fields YouTubeKit's `YTVideo.decodeJSON` reads.
     private static func decodeVideoRenderer(_ json: [String: Any], channelID: String) -> Video? {
         guard let videoID = json["videoId"] as? String else { return nil }
         if hasMembersOnlyBadge(json["badges"]) { return nil }
@@ -305,7 +293,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         )
     }
 
-    /// Current `lockupViewModel` extractor producing our `Video` directly.
     private static func decodeLockupViewModel(_ json: [String: Any], channelID: String) -> Video? {
         guard
             let videoID = json["contentId"] as? String,
@@ -315,7 +302,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         let lockupMeta = (json["metadata"] as? [String: Any])?["lockupMetadataViewModel"] as? [String: Any]
         let title = ((lockupMeta?["title"] as? [String: Any])?["content"] as? String) ?? ""
 
-        // Rows: channel (linked) then "views • posted"; fall back to first=views, last=posted.
         let rows = ((lockupMeta?["metadata"] as? [String: Any])?["contentMetadataViewModel"] as? [String: Any])?["metadataRows"] as? [[String: Any]]
         var channelName = ""
         var viewsText: String?
@@ -343,7 +329,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         let thumb = sources?.compactMap { $0["url"] as? String }.last.flatMap(URL.init(string:))
             ?? Mappers.canonicalThumbnailURL(for: videoID)
 
-        // Duration sits in one of the thumbnail overlay variants.
         let overlays = ((json["contentImage"] as? [String: Any])?["thumbnailViewModel"] as? [String: Any])?["overlays"] as? [[String: Any]]
         let durationText: String? = {
             for overlay in overlays ?? [] {
@@ -392,7 +377,6 @@ nonisolated final class ChannelVideosFallbackService: Sendable {
         }
     }
 
-    /// "1:23" → 83, "1:02:03" → 3723. Returns nil for live / unparseable.
     private static func parseDuration(_ text: String?) -> TimeInterval? {
         guard let text, text != "live" else { return nil }
         let parts = text.split(separator: ":").compactMap { Int($0) }

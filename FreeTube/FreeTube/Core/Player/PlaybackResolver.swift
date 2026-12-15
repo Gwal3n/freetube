@@ -2,7 +2,6 @@ import AVFoundation
 import Foundation
 import OSLog
 
-/// Local file → native HLS/direct → b5i fallback. Never starts a download as a side effect.
 final class PlaybackResolver: PlaybackResolving {
     private let downloads: DownloadManagerLike
     private let nativeStreams: any NativeStreamServicing
@@ -24,8 +23,7 @@ final class PlaybackResolver: PlaybackResolving {
         videoID: String,
         quality: VideoQuality
     ) async {
-        // The primary native URL is cached before AVPlayer validates its HLS resources.
-        // Keep the separately resolved paired fallback warm while forgetting a rejected URL.
+        // Forget a rejected URL but keep the paired fallback warm.
         guard candidate.strategy == .native else { return }
         await nativeStreams.invalidateCachedPrimaryStream(videoID: videoID, quality: quality)
     }
@@ -38,9 +36,7 @@ final class PlaybackResolver: PlaybackResolving {
         let videoID = video.id
         log.info("resolve(\(videoID, privacy: .public)) excluded=\(strategies.map(\.rawValue).sorted().joined(separator: ","), privacy: .public)")
         if !strategies.contains(.localFile), let local = downloads.localFile(for: videoID) {
-            // Downloads use `<videoID>.mp4` for both video and audio-only files. The name alone
-            // cannot prove this file satisfies a request to show video. Inspect only local files;
-            // a mismatch falls through to normal stream resolution without deleting the download.
+            // Files are named `<videoID>.mp4` for video and audio; inspect the tracks.
             if quality == .audioOnly {
                 log.info("resolve: cache hit → \(local.path, privacy: .public)")
                 return PlaybackCandidate(source: .localFile(local), strategy: .localFile)
@@ -68,8 +64,7 @@ final class PlaybackResolver: PlaybackResolving {
             }
         }
 
-        // If a native HLS item was rejected by AVPlayer, try the separate MP4/M4A tracks
-        // before the b5i endpoints. This work is never part of a successful HLS launch.
+        // After an HLS rejection, try separate MP4/M4A before b5i.
         if strategies.contains(.native), !strategies.contains(.nativePaired),
            !video.isLive, quality != .audioOnly {
             do {
@@ -125,8 +120,7 @@ final class PlaybackResolver: PlaybackResolving {
         throw PlaybackResolverError.noRemainingCandidates
     }
 
-    /// Separate from normal resolution so a high-rate request cannot silently return the same
-    /// HLS stream that already reported `canPlayFastForward == false`.
+    /// Does not return the HLS stream already known to lack fast-forward.
     func resolveForFastPlayback(video: Video, quality: VideoQuality) async throws -> PlaybackCandidate {
         log.info("Resolving progressive fast-playback candidate for \(video.id, privacy: .public)")
         let result = try await nativeStreams.resolveProgressive(video: video, quality: quality)

@@ -18,13 +18,12 @@ struct PullRefreshRing: UIViewRepresentable {
 
     static let triggerDistance: CGFloat = 110
     static let refreshingGap: CGFloat = 56
-    /// Near-instant refreshes still spin briefly, so the ring doesn't flash and snap shut.
+    /// Near-instant refreshes still spin briefly, so the ring does not flash shut.
     static let minimumRefreshingDuration: Duration = .milliseconds(700)
 
     var placement: Placement = .adjacentScrollView
-    /// Moves the ring down, for content whose top is covered by an overlay.
+    /// Pushes the ring down below an overlay.
     var topOffset: CGFloat = 0
-    /// When false the ring fades on release and the gap closes; the screen shows its own progress.
     var showsRefreshingIndicator = true
     let action: @Sendable () async -> Void
 
@@ -48,7 +47,6 @@ struct PullRefreshRing: UIViewRepresentable {
     }
 
     final class AttachmentView: UIView {
-        /// Height of the large-title row that rides down with an overscrolled large title.
         private static let largeTitleHeight: CGFloat = 52
 
         var placement: Placement = .adjacentScrollView
@@ -60,9 +58,7 @@ struct PullRefreshRing: UIViewRepresentable {
         private let ring = PullRefreshRingView()
         private let haptic = UIImpactFeedbackGenerator(style: .medium)
         private var isRefreshing = false
-        /// The pull is past the threshold in the current drag.
         private var isArmed = false
-        /// Hides the ring while the content settles back after a refresh ends.
         private var isSettling = false
         private var heldInset: CGFloat = 0
         private var baseContentInset: CGFloat = 0
@@ -91,7 +87,7 @@ struct PullRefreshRing: UIViewRepresentable {
                 scrollView.contentInset.top = baseContentInset + heldInset
             }
             let restingTop = scrollView.adjustedContentInset.top - heldInset
-            // Content-space y of the top of the visible area below the bars; content starts at 0.
+            // Content-space y of the visible top below the bars.
             let visibleTop = scrollView.contentOffset.y + restingTop
             let pull = max(0, -visibleTop)
 
@@ -105,8 +101,7 @@ struct PullRefreshRing: UIViewRepresentable {
             if isRefreshing {
                 if showsRefreshingIndicator { ring.update(progress: 1, isRefreshing: true) }
             } else if isSettling {
-                // The ring is fading out; leave it alone until the content has settled.
-                if pull < 1 { isSettling = false }
+            if pull < 1 { isSettling = false }
             } else {
                 ring.update(progress: min(1, pull / PullRefreshRing.triggerDistance), isRefreshing: false)
             }
@@ -122,8 +117,7 @@ struct PullRefreshRing: UIViewRepresentable {
 
         private static var triggerHalf: CGFloat { PullRefreshRing.triggerDistance / 2 }
 
-        /// Centre of the gap between the bars (or covering overlay) and the content. An
-        /// overscrolled large title moves down with the content, so there the gap opens above it.
+        /// Centre of the gap between the bars (or overlay) and the content.
         private func ringCenterY(in scrollView: UIScrollView, visibleTop: CGFloat, pull: CGFloat) -> CGFloat {
             if placement == .adjacentScrollView, let bar = navigationBar(for: scrollView) {
                 let barBottom = scrollView.convert(bar.bounds, from: bar).maxY
@@ -223,7 +217,6 @@ struct PullRefreshRing: UIViewRepresentable {
         private func attachIfNeeded() {
             guard window != nil, scrollView == nil else { return }
             guard let target = findScrollView() else {
-                // SwiftUI may still be building the scroll view; retry briefly.
                 guard attachAttempts < 20 else { return }
                 attachAttempts += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
@@ -236,7 +229,6 @@ struct PullRefreshRing: UIViewRepresentable {
             target.alwaysBounceVertical = true
             target.panGestureRecognizer.addTarget(self, action: #selector(handlePan(_:)))
             observation = target.observe(\.contentOffset, options: [.initial]) { [weak self] _, _ in
-                // contentOffset only changes on the main thread.
                 MainActor.assumeIsolated { self?.update() }
             }
             if isRefreshing { applyHold() }
@@ -261,10 +253,7 @@ struct PullRefreshRing: UIViewRepresentable {
                 }
                 return nil
             case .adjacentScrollView:
-                // Other tabs' lists can live in the same hierarchy; only accept the list this
-                // view is the background of, i.e. one whose on-screen frame contains it.
-                // Hidden tabs' lists share this frame, so ask the window which list is actually
-                // on top here, then require it to be a near relative of this background view.
+                // Only accept the list this view is the background of.
                 guard let window, bounds.width > 0, bounds.height > 0 else { return nil }
                 let center = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: window)
                 var hit = window.hitTest(center, with: nil)
@@ -291,7 +280,7 @@ struct PullRefreshRing: UIViewRepresentable {
 }
 
 extension View {
-    /// Pull-to-refresh with the app's ring; the action runs only after releasing past the threshold.
+    /// Pull-to-refresh with the app's ring; the action runs after releasing past the threshold.
     @available(iOS 17.0, *)
     func pullToRefresh(
         showsRefreshingIndicator: Bool = true,

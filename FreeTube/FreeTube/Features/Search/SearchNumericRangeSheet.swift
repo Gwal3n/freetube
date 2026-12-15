@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// One dual-thumb slider snaps to round stops; text fields stay available for exact values.
-/// Duration custom ranges are stored and applied in seconds. The trailing stop is Unlimited.
+/// Dual-thumb slider with exact text fields; duration ranges are in seconds.
 @available(iOS 17.0, *)
 struct SearchNumericRangeSheet: View {
     enum Kind: Equatable {
@@ -203,8 +202,7 @@ struct SearchNumericRangeSheet: View {
             }
         } label: {
             HStack(spacing: 3) {
-                // Sized to the widest unit so the menu button never resizes (and briefly clips
-                // its text) when the selection changes.
+                // Size to the widest unit so the menu button never resizes.
                 ZStack(alignment: .trailing) {
                     ForEach(DurationUnit.allCases) { unit in
                         Text(unit.label).hidden()
@@ -270,8 +268,7 @@ struct SearchNumericRangeSheet: View {
         )
     }
 
-    /// Converts the typed values and slider positions in the same update as the unit change, so
-    /// the slider never renders indices from one unit against the other unit's stop count.
+    /// Convert values and slider positions together on a unit change.
     private var unitBinding: Binding<DurationUnit> {
         Binding(
             get: { durationUnit },
@@ -292,8 +289,7 @@ struct SearchNumericRangeSheet: View {
                     upper = max(Self.nearestStopIndex(value, in: newStops), lower)
                 }
 
-                // The menu delivers its selection inside an animated transaction; the unit swap
-                // should land instantly rather than sliding the thumbs and labels.
+                // The menu delivers its selection in an animated transaction.
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
@@ -309,8 +305,7 @@ struct SearchNumericRangeSheet: View {
 
     // MARK: - Text sync
 
-    /// Re-applies digit grouping to typed text. Returns true when the text was rewritten; the
-    /// resulting change callback performs the slider sync.
+    /// Reapplies grouping; the change callback syncs the slider.
     private func reformat(_ text: String, into binding: Binding<String>) -> Bool {
         let formatted = Self.parse(text).map(Self.grouped) ?? ""
         guard formatted != text else { return false }
@@ -355,7 +350,7 @@ struct SearchNumericRangeSheet: View {
         }
     }
 
-    /// Digits only; grouping separators and other typed characters are ignored.
+    /// Digits only; separators and other characters are ignored.
     private static func parse(_ text: String) -> Int? {
         let digits = text.filter(\.isWholeNumber)
         guard !digits.isEmpty else { return nil }

@@ -2,7 +2,6 @@ import AVFoundation
 import Foundation
 import OSLog
 
-/// Playhead seeking, frame stepping, and live-edge navigation.
 @available(iOS 17.0, *)
 extension PlayerStateManager {
     // MARK: - Playhead seeking
@@ -26,13 +25,11 @@ extension PlayerStateManager {
         if shouldResume {
             hasEnded = false
         }
-        // Any segment whose end is still ahead of the new position becomes eligible again. This
-        // makes rewinding before a previously skipped segment behave like a fresh encounter.
+        // Re-arm segments whose end is still ahead of the new position.
         if rearmSponsorBlock {
             sponsorBlockCoordinator.rearm(afterSeekingTo: boundedSeconds, segments: sponsorBlockSegments)
         }
-        // Update optimistically so rapid continuation taps accumulate from the last requested
-        // target instead of the periodic observer's up-to-0.5-second-old playback position.
+        // Update optimistically so rapid taps accumulate from the last target.
         elapsed = boundedSeconds
         pendingSeekTarget = boundedSeconds
         sponsorBlockCoordinator.dismissHighlightPromptIfPassed(position: boundedSeconds)
@@ -42,9 +39,7 @@ extension PlayerStateManager {
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             guard finished else { return }
             Task { @MainActor in
-                // Let any periodic callback queued just before seek completion drain while the
-                // optimistic target is still pinned. Otherwise that stale tick briefly paints the
-                // scrubber at its pre-seek position before the next AVPlayer tick corrects it.
+                // Let a stale periodic tick drain before clearing the optimistic target.
                 try? await Task.sleep(for: .milliseconds(120))
                 guard let self, self.seekRequestID == requestID else { return }
                 self.pendingSeekTarget = nil
@@ -77,8 +72,6 @@ extension PlayerStateManager {
         }
     }
 
-    /// Use AVFoundation's decoded-frame step when supported. HLS commonly lacks that capability;
-    /// for those items, seek by the observed frame interval (or approximately 1/30 second).
     // MARK: - Fine and live seeking
 
     func stepFrame(by count: Int) {
@@ -119,8 +112,7 @@ extension PlayerStateManager {
         }
     }
 
-    /// Ask AVPlayer to return to its live edge. A rolling HLS window can move between drawing
-    /// the timeline and tapping LIVE, so a finite seek to a cached end time is less reliable.
+    /// A rolling HLS window makes a finite seek to the cached end unreliable.
     func seekToLive() {
         guard currentVideo?.isLive == true, let range = liveSeekableRange else { return }
         log.info("seekToLive()")

@@ -29,11 +29,9 @@ protocol ChannelServicing: Sendable {
 }
 
 extension ChannelServicing {
-    /// Test fixtures and alternate providers can omit this best-effort artwork fallback.
     func fetchChannelAvatar(id: String) async -> URL? { nil }
 }
 
-/// Channel header + tabs via YouTubeKit; caches the response instance for continuations.
 nonisolated final class ChannelService: ChannelServicing {
     private let client: YouTubeKitClient
     private let videosFallback: ChannelVideosFallbackService
@@ -66,7 +64,7 @@ nonisolated final class ChannelService: ChannelServicing {
 
         let channel = mapChannel(from: response, channelID: id)
 
-        // Concurrent secondary tabs; merge into the cached response for pagination tokens.
+        // Concurrent secondary tabs, merged into the cached response.
         async let videosResult = fetchSecondaryTab(response: response, type: .videos, channelID: id)
         async let shortsResult = fetchSecondaryTab(response: response, type: .shorts, channelID: id)
         async let directsResult = fetchSecondaryTab(response: response, type: .directs, channelID: id)
@@ -74,9 +72,7 @@ nonisolated final class ChannelService: ChannelServicing {
 
         let (videosTab, shortsTab, directsTab, playlistsTab) = await (videosResult, shortsResult, directsResult, playlistsResult)
 
-        // Build a merged response that owns the unified channelContentStore. Pagination calls
-        // operate on this merged instance — that's why we can't just throw away the per-tab
-        // results after extracting their items.
+        // Pagination operates on this merged response, so keep the per-tab results.
         var merged = response
         merge(into: &merged, from: videosTab.source)
         merge(into: &merged, from: shortsTab.source)
@@ -100,8 +96,7 @@ nonisolated final class ChannelService: ChannelServicing {
         )
     }
 
-    /// Fetches only the channel header. Used for refreshing local-subscription names and artwork;
-    /// unlike `fetchChannel(id:)`, this deliberately avoids four secondary content-tab requests.
+    /// Fetches only the channel header, skipping the four content-tab requests.
     func fetchChannelMetadata(id: String) async throws -> Channel {
         log.info("fetchChannelMetadata(\(id, privacy: .public))")
         do {
@@ -120,9 +115,7 @@ nonisolated final class ChannelService: ChannelServicing {
         await ChannelAvatarService().fetchAvatar(id: id)
     }
 
-    /// Fetches only the first page of a channel's Videos tab. The local subscription feed uses
-    /// this instead of `fetchChannel(id:)` so one feed refresh does not also request Shorts,
-    /// Live, Playlists, or retain continuation state for every subscribed channel.
+    /// Fetches only the Videos tab's first page, for the subscription feed.
     func fetchLatestVideos(channelID: String) async throws -> [Video] {
         log.info("fetchLatestVideos(\(channelID, privacy: .public))")
         let response: ChannelInfosResponse
@@ -172,9 +165,7 @@ nonisolated final class ChannelService: ChannelServicing {
     }
 
     func fetchVideosNextPage(channelID: String) async throws -> ChannelTab<Video> {
-        // If the initial fetch handed off to our fallback decoder, keep pagination on the same
-        // path — YouTubeKit's continuation decoder has the same lockup gap as the initial one,
-        // and mixing decoders mid-paginate would dead-end at the next page.
+        // Keep the initial fetch's decoder for pagination; mixing decoders would dead-end.
         if await videosFallback.hasPendingContinuation(channelID: channelID) {
             if let tab = try await videosFallback.fetchContinuation(channelID: channelID) {
                 return tab
@@ -221,8 +212,7 @@ nonisolated final class ChannelService: ChannelServicing {
         return ChannelTab(items: newItems, continuationToken: continuation.newContinuationToken)
     }
 
-    /// Generic video-tab continuation. Caller supplies the concrete YouTubeKit type
-    /// (Videos / Shorts / Directs) so the generic method dispatches to the right decoder.
+    /// Continuation for a video tab; the concrete YouTubeKit type picks the decoder.
     private func fetchVideoContinuation<T: ListableChannelContent>(
         channelID: String,
         type: T.Type,
@@ -278,8 +268,7 @@ nonisolated final class ChannelService: ChannelServicing {
         let banner = Mappers.bestThumbnailURL(response.bannerThumbnails)
         let subCount = Mappers.parseAbbreviatedCount(response.subscriberCount)
         let videoCount = Mappers.parseAbbreviatedCount(response.videoCount)
-        // The button represents this app's device-only subscription state. Deliberately ignore
-        // YouTube's account subscription flag so no signed-in state leaks into the local list.
+        // Use only the device-local subscription state, never YouTube's account flag.
         let isSubscribed = LocalSubscriptionStore.containsPersisted(id)
         return Channel(
             id: id,
@@ -294,7 +283,7 @@ nonisolated final class ChannelService: ChannelServicing {
         )
     }
 
-    /// Maps tab items to `Video`, backfilling channel name/ID (Shorts lockups omit them).
+    /// Maps tab items to `Video`, backfilling channel name/ID.
     private func extractVideoTab(from response: ChannelInfosResponse, type: ChannelInfosResponse.RequestTypes) -> ChannelTab<Video> {
         guard let content = response.channelContentStore[type] as? (any ListableChannelContent) else {
             log.notice("[channel] extractVideoTab \(String(describing: type), privacy: .public) — store entry missing or not ListableChannelContent")
@@ -337,7 +326,6 @@ nonisolated final class ChannelService: ChannelServicing {
         return ChannelTab(items: playlists, continuationToken: continuation)
     }
 
-    /// Secondary tab fetch plus the response to merge into the cache.
     private struct SecondaryFetchResult {
         let videoTab: ChannelTab<Video>
         let source: ChannelInfosResponse
@@ -353,7 +341,6 @@ nonisolated final class ChannelService: ChannelServicing {
         if response.channelContentStore[type] != nil {
             primary = SecondaryFetchResult(videoTab: extractVideoTab(from: response, type: type), source: response, didFail: false)
         } else {
-            // Inject well-known tab params when the base browse response omitted them.
             var mutable = response
             if mutable.requestParams[type] == nil, let fallback = Self.fallbackTabParams[type] {
                 mutable.requestParams[type] = fallback
@@ -367,7 +354,7 @@ nonisolated final class ChannelService: ChannelServicing {
             }
         }
 
-        // lockupViewModel tabs decode empty in YouTubeKit — fall back; keep Live continuation separate.
+        // YouTubeKit decodes empty lockup tabs; fall back for Videos/Live.
         if (type == .videos || type == .directs),
            primary.videoTab.items.isEmpty,
            let params = Self.fallbackTabParams[type] {
@@ -391,9 +378,7 @@ nonisolated final class ChannelService: ChannelServicing {
         return primary
     }
 
-    /// YouTube uses a fixed `params` value per channel tab type — they encode "request the X
-    /// sub-tab" generically. These have been stable for years and are the same fallbacks used
-    /// by yt-dlp / Invidious when scraping channel responses that lack the tab links.
+    /// Fixed tab `params`, as used by yt-dlp / Invidious.
     private static let fallbackTabParams: [ChannelInfosResponse.RequestTypes: String] = [
         .videos: "EgZ2aWRlb3PyBgQKAjoA",
         .shorts: "EgZzaG9ydHPyBgUKA5oBAA%3D%3D",
@@ -401,8 +386,7 @@ nonisolated final class ChannelService: ChannelServicing {
         .playlists: "EglwbGF5bGlzdHPyBgQKAkIA"
     ]
 
-    /// Folds the per-tab response's store + continuation token into the primary response so
-    /// continuation calls dispatched against the primary response know about every tab.
+    /// Folds a tab's store and continuation into the primary response.
     private func merge(into target: inout ChannelInfosResponse, from source: ChannelInfosResponse) {
         for (key, value) in source.channelContentStore {
             target.channelContentStore[key] = value

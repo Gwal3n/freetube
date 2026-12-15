@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// A rolling HLS timeline. Its bounds come from AVPlayer's seekable range, not the indefinite
-/// duration of a live item. The range is frozen while dragging so the handle follows the finger
-/// even if the live edge advances before the gesture ends.
+/// Rolling HLS timeline from the seekable range; frozen while dragging.
 @available(iOS 17.0, *)
 struct LiveDVRTimeline: View {
     var scrubberTint = PlayerScrubberTint()
@@ -23,9 +21,7 @@ struct LiveDVRTimeline: View {
             let position = dragTarget ?? previewElapsed ?? elapsed
             let behindLive = max(0, range.upperBound - position)
             let atLiveEdge = behindLive < 10
-            // HLS playback naturally sits a few seconds behind the latest seekable sample.
-            // Use the same live-edge threshold for the label and LIVE button so a return to
-            // live does not visibly count down from -0:04 and restart on every playlist tick.
+            // HLS sits behind the live edge; use the same threshold for the label and LIVE button.
             let displayedOffset = atLiveEdge && dragTarget == nil && previewElapsed == nil
                 ? 0 : behindLive
             let displayedPosition = displayedOffset == 0 && dragTarget == nil && previewElapsed == nil
@@ -107,8 +103,7 @@ struct LiveDVRTimeline: View {
         }
     }
 
-    /// White LIVE text for contrast on the video; the dot alone turns red at the live edge.
-    /// Avoid `.disabled` here — SwiftUI fades disabled controls, which washes out LIVE at the edge.
+    /// White LIVE text for contrast on video; avoid `.disabled` here.
     private func liveLabel(atLiveEdge: Bool) -> some View {
         Button {
             guard !atLiveEdge else { return }

@@ -11,12 +11,10 @@ final class DownloadManager {
 
     private(set) var activeTasks: [DownloadTaskSnapshot] = []
     private(set) var progressByVideoID: [String: Double] = [:]
-    /// "video", "audio", or "muxing".
     private(set) var phaseByVideoID: [String: String] = [:]
 
     @ObservationIgnored private let taskRegistry = DownloadTaskRegistry()
 
-    /// Joins concurrent calls for one video so two tasks never race on the destination.
     private var inflight: [String: Task<URL, Error>] = [:]
     @ObservationIgnored private let mediaFinalizer = DownloadMediaFinalizer()
     @ObservationIgnored private let metadataWriter = DownloadMetadataWriter()
@@ -31,7 +29,6 @@ final class DownloadManager {
 
     // MARK: - Public surface
 
-    /// Filesystem check only, no logging: SwiftUI bodies call this.
     func localFile(for videoID: String) -> URL? {
         let url = Self.fileURL(for: videoID)
         guard FileManager.default.fileExists(atPath: url.path),
@@ -43,7 +40,6 @@ final class DownloadManager {
         return url
     }
 
-    /// The existing file, or a fresh download; concurrent calls for one video share the task.
     func ensureDownloaded(video: Video, quality: VideoQuality) async throws -> URL {
         try Task.checkCancellation()
         log.info("ensureDownloaded(\(video.id, privacy: .public)) — title=\"\(video.title, privacy: .public)\" quality=\(quality.rawValue, privacy: .public)")
@@ -126,7 +122,6 @@ final class DownloadManager {
         return try await task.value
     }
 
-    /// Deletes the local file.
     func deleteDownloaded(videoID: String, context: ModelContext) {
         let url = Self.fileURL(for: videoID)
         DownloadsStore.shared.delete(at: url)
@@ -145,7 +140,6 @@ final class DownloadManager {
         }
     }
 
-    /// Cancels a video that has no snapshot yet, and clears its persisted request.
     func cancel(videoID: String) {
         BackgroundDownloadCoordinator.shared.complete(videoID: videoID)
         let runningIDs = taskRegistry.activeTaskIDs(for: videoID)
@@ -156,7 +150,6 @@ final class DownloadManager {
         inflight[videoID]?.cancel()
     }
 
-    /// Restarts a failed transfer from the beginning.
     func retry(taskID: String) async throws {
         guard let retry = taskRegistry.retryableRequest(for: taskID) else {
             throw NSError(
@@ -168,7 +161,6 @@ final class DownloadManager {
         let snapshot = retry.snapshot
         let request = retry.request
 
-        // A failure snapshot can arrive before the previous task clears `inflight`.
         if let previous = inflight[snapshot.videoID] {
             _ = try? await previous.value
         }
@@ -180,7 +172,6 @@ final class DownloadManager {
                 quality: request.quality
             )
         } catch {
-            // The gate can fail before a snapshot exists; put the retryable row back.
             if !taskRegistry.hasSnapshot(for: snapshot.videoID) {
                 taskRegistry.restoreRetry(snapshot: snapshot, request: request)
                 publishSnapshots()
@@ -360,7 +351,6 @@ final class DownloadManager {
         return false
     }
 
-    /// Renders a download progress event into a snapshot and a log line.
     private func handleProgress(
         status: String,
         downloaded: Int,
@@ -376,7 +366,6 @@ final class DownloadManager {
         let progress = total > 0 ? max(0, min(1, Double(downloaded) / Double(total))) : 0
 
         if status == "downloading" {
-            // The next callback outside the window carries the latest progress.
             guard taskRegistry.shouldPublishProgress(for: videoID) else { return }
 
             let speed = bytesPerSecond >= 1
@@ -384,7 +373,6 @@ final class DownloadManager {
                 : "–"
             let eta = secondsRemaining.map(PlaybackTime.length) ?? "–"
             log.debug("download[\(videoID, privacy: .public)] \(phase, privacy: .public) progress: \(String(format: "%.1f", progress * 100), privacy: .public)% (\(downloaded / 1_024, privacy: .public)/\(total / 1_024, privacy: .public) KiB) speed=\(speed, privacy: .public) eta=\(eta, privacy: .public)")
-            // `@Observable` fires on every assignment, even an unchanged value.
             if phaseByVideoID[videoID] != phase {
                 phaseByVideoID[videoID] = phase
             }
@@ -397,7 +385,6 @@ final class DownloadManager {
             ))
         } else if status == "finished" {
             log.info("download[\(videoID, privacy: .public)] \(phase, privacy: .public) finished — moving to next phase")
-            // The next phase gets its first event immediately; the label stays until then.
             taskRegistry.resetProgressThrottle(for: videoID)
         } else if status == "error" {
             log.error("download[\(videoID, privacy: .public)] progress hook reports error")
@@ -409,7 +396,6 @@ final class DownloadManager {
 
     // MARK: - YouTubeKit / TVHTML5 fallback
 
-    /// Direct URLs from the client that minted them.
     private func runYouTubeKitFallback(video: Video, quality: VideoQuality, destination: URL, snapshotID: String) async throws {
         log.info("youtube-kit-download[\(video.id, privacy: .public)] fetching stream info")
         publish(snapshot: DownloadTaskSnapshot(
@@ -522,7 +508,6 @@ final class DownloadManager {
             Task { @MainActor [weak self] in
                 guard let self,
                       let snapshot = self.taskRegistry.snapshot(for: snapshotID) else { return }
-                // The first bytes move the row from preparing to downloading.
                 switch snapshot.state {
                 case .preparing, .downloading: break
                 case .queued, .paused, .completed, .failed: return
@@ -677,14 +662,12 @@ final class DownloadManager {
 
     // MARK: - File locations + format selection
 
-    /// Documents/`<videoID>.mp4` — visible in Files via UIFileSharingEnabled.
     static func fileURL(for videoID: String) -> URL {
         downloadsDirectory.appendingPathComponent("\(videoID).mp4")
     }
 
     private static let downloadsDirectory = AppDirectories.documents
 
-    /// Signed stream URLs carry their size as `clen`, so a transfer's length is known beforehand.
     private func declaredBytes(of url: URL) -> Int64? {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "clen" }?.value.flatMap(Int64.init)
@@ -693,7 +676,6 @@ final class DownloadManager {
     // MARK: - Snapshots
 
     private func publish(snapshot: DownloadTaskSnapshot) {
-        // Progress callbacks already queued on the main actor can outlive cancellation.
         guard let snapshot = taskRegistry.publish(
             snapshot,
             phase: phaseByVideoID[snapshot.videoID] ?? "stream"

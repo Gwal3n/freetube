@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Root tabs plus the floating player that persists across them.
 @available(iOS 17.0, *)
 struct RootView: View {
     @Environment(PlayerStateManager.self) private var player
@@ -143,9 +142,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             log.info("Scene phase changed: \(String(describing: phase))")
             appVisitState.scenePhaseChanged(phase)
-            // Reopening the app from an automatic PiP session may leave the popup binding true,
-            // so there is no false→true popup transition to observe. Foreground activation is
-            // the second explicit signal that the same video should return inline.
+            // Returning from automatic PiP can leave the popup binding true; foreground activation is the second signal.
             if phase == .active, player.currentVideo != nil,
                player.fullScreenPresented || player.miniPlayerVisible {
                 player.requestInlinePlaybackRestoration()
@@ -155,9 +152,7 @@ struct RootView: View {
 
     private var navigationEvents: some View {
         playerLifecycle
-        // Menu-bar / keyboard-shortcut driven tab switching from `MacCommands`. The
-        // notification is meaningful only on Mac (where the menu bar exists) and on iPad
-        // with a hardware keyboard; everywhere else nobody posts it and this is a no-op.
+        // Mac menu-bar tab switches; elsewhere nobody posts this notification.
         .onReceive(NotificationCenter.default.publisher(for: .freetubeSelectTab)) { note in
             if let tab = note.object as? Tab {
                 selectedTab = visibleTabs.contains(tab) ? tab : visibleTabs[0]
@@ -224,8 +219,7 @@ struct RootView: View {
         }
     }
 
-    /// Open player/context-menu links in the current tab's existing navigation stack. Ordinary
-    /// minimization and system alerts never select a tab or create navigation requests.
+    /// Opens links in the current tab's existing navigation stack.
     private func routeFromPlayer(_ destination: AppNavigationRequest.Destination) {
         let request = AppNavigationRequest(destination: destination)
         log.info("Root routing player destination to tab=\(selectedTab.rawValue)")
@@ -243,8 +237,7 @@ struct RootView: View {
         }
     }
 
-    /// Handle external public links without changing the selected tab. The tab's existing
-    /// navigation stack receives channel/playlist destinations; video resolution starts first.
+    /// Handles external public links without changing the selected tab.
     private func openIncomingLink(_ url: URL) async {
         guard let link = YouTubeIncomingLink.parse(url) else {
             errorPresenter.present(ErrorState(message: "This isn't a supported YouTube link."))

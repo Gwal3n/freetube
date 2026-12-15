@@ -10,7 +10,6 @@ extension PlayerStateManager {
     func undoSponsorBlockSkip() {
         guard let notice = sponsorBlockNotice else { return }
         sponsorBlockCoordinator.dismissNotice()
-        // Undo is the one rewind that should not immediately trigger the same skip again.
         seek(to: notice.originalStartTime, rearmSponsorBlock: false)
     }
 
@@ -55,15 +54,10 @@ extension PlayerStateManager {
         )
         updateDisplayedChapters()
 
-        // The lookup may finish after playback has already entered a segment. Boundary observers
-        // cannot fire retroactively, so evaluate the current position once immediately — before
-        // any highlight Ask, so a skip Undo does not immediately replace that prompt.
         if let current = installation.current {
             handleSponsorBlockSegment(current, enteredAt: elapsed)
         }
 
-        // A highlight is a point to jump *to*, not a duration to skip. Offer Ask only when we
-        // did not just surface a skip notice for the current playhead.
         if let highlight = installation.highlight, sponsorBlockNotice == nil {
             showSponsorBlockNotice(SponsorBlockNotice(
                 category: .highlight,
@@ -95,9 +89,6 @@ extension PlayerStateManager {
         enteredAt explicitEntryTime: TimeInterval? = nil
     ) {
         let currentTime = explicitEntryTime ?? player.currentTime().seconds
-        // Preserve where the viewer actually entered the segment. A boundary observer can fire a
-        // fraction late during ordinary playback, so positions near the beginning normalize to
-        // the true segment start. A manual scrub into the middle retains its settled seek target.
         guard let undoPosition = sponsorBlockCoordinator.claimSkip(
             for: segment,
             enteredAt: currentTime,
@@ -121,8 +112,6 @@ extension PlayerStateManager {
         let seconds = min(max(preferences.sponsorBlockNoticeSeconds, 1), 15)
         switch notice.kind {
         case .prompt:
-            // Hold it while loading and until any saved resume position has been applied, so
-            // neither loading nor a resume past the highlight shows or times out the prompt.
             sponsorBlockCoordinator.deferAskNotice(notice)
             presentPendingSponsorBlockAskIfNeeded()
         case .skipped:
@@ -130,8 +119,6 @@ extension PlayerStateManager {
         }
     }
 
-    /// Call once playback is ready and the resume decision is made, so a deferred highlight Ask
-    /// can appear and time out — unless the playhead already passed the highlight.
     func presentPendingSponsorBlockAskIfNeeded() {
         guard case .readyToPlay = loadState, !holdsSponsorBlockAskForResume else { return }
         let seconds = min(max(preferences.sponsorBlockNoticeSeconds, 1), 15)
@@ -141,7 +128,6 @@ extension PlayerStateManager {
         )
     }
 
-    /// The start position is settled (resumed, restored, or left at the start).
     func releaseSponsorBlockAskAfterResume() {
         holdsSponsorBlockAskForResume = false
         presentPendingSponsorBlockAskIfNeeded()
@@ -167,8 +153,6 @@ extension PlayerStateManager {
     }
 
     func updateDisplayedChapters() {
-        // Community chapters are a separate optional source. If none were submitted, retain
-        // YouTube chapters; neither source is mixed with the other or used for automatic seeks.
         let communityChapters = sponsorBlockCoordinator.communityChapters
         usesCommunityChapters = !communityChapters.isEmpty
         chapters = usesCommunityChapters ? communityChapters : youtubeChapters

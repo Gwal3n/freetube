@@ -1,11 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// Presentation requests and launch frames for the SwiftUI player container.
 @available(iOS 17.0, *)
 extension PlayerStateManager {
-    /// Called by a tapped video row before `load` so the player can grow from that thumbnail.
-    /// A video ID guards against a stale row gesture launching a different queued item.
+    /// A video ID guards against a stale row gesture launching another item.
     func prepareLaunch(for videoID: String, from frame: CGRect) {
         guard frame.width > 20, frame.height > 20,
               frame.width.isFinite, frame.height.isFinite,
@@ -20,10 +18,7 @@ extension PlayerStateManager {
         launchSourceFrame = nil
     }
 
-    /// Asks the SwiftUI container to collapse the expanded player. Optional `completion` runs
-    /// after collapse — but never only on the animation callback. Device logs showed
-    /// `.logicallyComplete` stalling for ~10s when a sheet dismiss competed with the spring,
-    /// leaving the browse surface up with navigation still pending.
+    /// Runs the completion after a deadline, not only on the animation callback.
     func requestPlayerCollapse(then completion: (() -> Void)? = nil) {
         guard fullScreenPresented else {
             completion?()
@@ -50,9 +45,6 @@ extension PlayerStateManager {
         let completion = pendingCollapseCompletion
         pendingCollapseCompletion = nil
         guard let completion, completion.sessionID == playbackSessionID else { return }
-        // Do not require `miniPlayerVisible`. Dropping the callback when the mini-player was
-        // briefly torn down mid-collapse stranded channel/playlist navigation with a frozen
-        // browse surface and no destination push.
         completion.action()
     }
 
@@ -64,9 +56,7 @@ extension PlayerStateManager {
         }
     }
 
-    /// Stages one frame at the tapped thumbnail before expansion. `AVPlayerViewController` does
-    /// not reliably participate in a SwiftUI insertion transition; the mounted surface must have
-    /// a real starting frame. Actions without a thumbnail retain the floating-window fallback.
+    /// Stages a real starting frame; actions without a thumbnail fall back to the window.
     func presentPlayer(for videoID: String, expanded: Bool) {
         playerPresentationTask?.cancel()
         let source = pendingLaunchSource?.videoID == videoID ? pendingLaunchSource?.frame : nil
@@ -78,7 +68,6 @@ extension PlayerStateManager {
             return
         }
 
-        // Already expanded: changing the current item must not replay the presentation animation.
         guard !fullScreenPresented else {
             launchSourceFrame = nil
             return

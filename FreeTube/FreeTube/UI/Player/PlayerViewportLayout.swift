@@ -21,20 +21,14 @@ enum PlayerViewportLayout {
         availableSize: CGSize,
         isLandscape: Bool
     ) -> CGFloat {
-        // The timeline's labels and touch target extend below the visible track. Twenty-eight
-        // points keeps that complete control clear of the home indicator without making it feel
-        // detached from the lower edge of the video.
+        // 28pt keeps the timeline clear of the home indicator.
         if isLandscape { return 28 }
         let aspectHeight = availableSize.width * 9 / 16
         if availableSize.height < aspectHeight - 1 { return 8 }
         return max(8, aspectHeight - availableSize.height + 16)
     }
 
-    /// Keeps landscape chrome inside the visible widescreen picture and outside the notch. Tall
-    /// videos deliberately retain the complete safe width so their controls remain usable rather
-    /// than being squeezed into the narrow portrait image at the centre of a landscape display.
-    /// Portrait uses the whole surface: it already follows the video's aspect, and fitting to
-    /// `presentationSize` there made chrome jump when a new item reported its size.
+    /// Landscape chrome sits inside the fitted picture; portrait uses the whole surface.
     static func controlFrame(
         surfaceSize: CGSize,
         isLandscape: Bool,
@@ -71,8 +65,7 @@ enum PlayerViewportLayout {
         )
     }
 
-    /// Keeps the stored mini-player width and follows the video's aspect for height, so nothing
-    /// is letterboxed or cropped. Very tall videos shrink to fit `maximumHeight`.
+    /// Follows the video's aspect; very tall videos shrink to fit.
     static func floatingWindowSize(
         baseWidth: CGFloat,
         presentationSize: CGSize,
@@ -85,8 +78,7 @@ enum PlayerViewportLayout {
         return CGSize(width: height * aspect, height: height)
     }
 
-    /// Uses the video's display-correct dimensions for portrait/tall media, bounded so the lower
-    /// content remains reachable before the header compresses to 16:9.
+    /// Uses display-correct dimensions for tall media, bounded below the viewport.
     static func expandedSurfaceHeight(
         width: CGFloat,
         viewportHeight: CGFloat,
@@ -105,9 +97,7 @@ enum PlayerViewportLayout {
         return min(max(naturalHeight, compactHeight), viewportHeight * 0.72)
     }
 
-    /// Tracks the timeline thumb while keeping the preview wholly inside the player surface at
-    /// both ends of the video. `edgeClearance` reserves each side's time label, so the preview
-    /// stops beside it rather than sliding over it.
+    /// Tracks the thumb without letting the preview slide over the end labels.
     static func storyboardPreviewX(
         time: TimeInterval,
         duration: TimeInterval,

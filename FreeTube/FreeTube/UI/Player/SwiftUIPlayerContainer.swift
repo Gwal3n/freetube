@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Playback remains in `PlayerStateManager`; this view moves one video surface between expanded, floating, and
-/// dismissed presentations of that shared state.
 @available(iOS 17.0, *)
 struct SwiftUIPlayerContainer<Content: View>: View {
     @Environment(PlayerStateManager.self) private var player
@@ -11,7 +9,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     @AppStorage("rememberFloatingPlayerPlacement") private var rememberFloatingPlacement = false
     @AppStorage("floatingPlayerWidth") private var savedFloatingWidth = 216.0
     @AppStorage("floatingPlayerCorner") private var savedFloatingCornerRaw = FloatingCorner.bottomTrailing.rawValue
-    /// -1 when snapped to a corner; otherwise its proportion of the vertical travel.
     @AppStorage("floatingPlayerVerticalFraction") private var savedFloatingYFraction = -1.0
 
     let content: Content
@@ -56,7 +53,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 ? 0
                 : systemInsets.top
             let miniBottomPadding = PlayerLayoutMetrics.bottomTabBarClearance
-            // The clearance includes six points of breathing room above the real tab bar.
             let tabBarTop = proxy.size.height - miniBottomPadding + 6
             let floatingWidthRange = floatingWidthBounds(
                 in: proxy.size,
@@ -164,15 +160,12 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                             width: presentedSize.width,
                             height: max(0, presentedSize.height - presentedTopInset)
                         )
-                        // Controls stay below the status area; the clip host can go edge-to-edge.
                         .padding(.top, presentedTopInset)
                         .frame(
                             width: presentedSize.width,
                             height: presentedSize.height,
                             alignment: .top
                         )
-                        // While covering the tapped thumbnail, match its corners and skip the
-                        // shadow so neither outline shows around the edges.
                         .clipShape(
                             RoundedRectangle(
                                 cornerRadius: (launchFrame != nil
@@ -197,9 +190,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                         ))
                         .opacity(floatingIsDismissing && floatingShouldFade ? 0 : 1)
                         .zIndex(2)
-                        // The player stays mounted while its host moves between expanded and mini.
                         .simultaneousGesture(expandedPresentationGesture(in: proxy.size))
-                        // Outermost, so the compact host never blocks List and Form rows.
                         .allowsHitTesting(player.fullScreenPresented)
 
                     FloatingMiniPlayerChrome(
@@ -227,7 +218,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                             && !player.fullScreenPresented && !isLaunchingFromThumbnail
                             && !floatingIsDismissing && !floatingIsStashed)
 
-                    // Stays mounted so its chevron travels with the video.
                     FloatingMiniPlayerStashOverlay(
                         isLeading: floatingCorner.isLeading,
                         size: floatingSize
@@ -261,7 +251,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             .coordinateSpace(name: "playerContainer")
             .onChange(of: player.playerCollapseRequest) { _, _ in
                 guard player.fullScreenPresented else { return }
-                // The collapse control follows the same geometry path as a released drag.
                 animateCollapse(in: proxy.size)
             }
             .onAppear {
@@ -282,10 +271,8 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 if rememberFloatingPlacement { floatingRestingY = nil }
             }
         }
-        // Only FullScreenPlayer is inset below the portrait status area.
         .ignoresSafeArea()
         .onChange(of: player.playerExpansionRequest) { _, _ in
-            // Same coordinated path as a mini-player tap.
             guard player.miniPlayerVisible, !player.fullScreenPresented else { return }
             expandPlayer()
         }
@@ -301,7 +288,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
         .onChange(of: player.fullScreenPresented) { _, isPresented in
             if isPresented {
                 floatingPinchGeneration &+= 1
-                // Keep the last side only for users who opted in.
                 if !rememberFloatingPlacement { floatingCorner = .bottomTrailing }
                 floatingIsStashed = false
                 floatingStashGeneration &+= 1
@@ -467,7 +453,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 if directionWasUndetermined {
                     expandedDragStartedDown = value.translation.height > 0
                     let expandedTopInset = verticalSizeClass == .compact ? 0 : PlayerLayoutMetrics.safeAreaInsets.top
-                    // Skip the sheet's grabber, which sits on its top edge.
                     let uncoveredBottom = expandedTopInset + player.expandedPlayerSurfaceHeight
                     let startedOnUncoveredVideo = value.startLocation.y >= expandedTopInset
                         && value.startLocation.y < uncoveredBottom - 12
@@ -477,7 +462,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 }
                 guard expandedDragStartedDown, expandedDragCanCollapse else { return }
                 player.playerPresentationGestureActive = true
-                // Small resistance keeps the top-edge rubber band.
                 presentationTranslation = max(0, value.translation.height - 12)
             }
             .onEnded { value in
@@ -497,7 +481,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     presentationTranslation = 0
                     return
                 }
-                // The last direction wins: an upward reversal must not collapse.
                 let isReversingUpward = value.velocity.height < -180
                 let shouldCollapse = !isReversingUpward && (
                     presentationTranslation > 110
@@ -523,7 +506,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             return
         }
         let travel = collapseTravel(in: size)
-        // Finish on a deadline: a dismissing sheet can stall the spring.
         withAnimation(.spring(duration: 0.42, bounce: 0.08)) {
             presentationTranslation = travel
         }
@@ -533,7 +515,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 presentationTranslation = 0
                 return
             }
-            // The video already sits at the floating window's frame.
             withTransaction(Transaction(animation: nil)) {
                 player.fullScreenPresented = false
                 presentationTranslation = 0
@@ -549,7 +530,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                       !floatingPinchSuppressesDrag, !floatingIsStashed else { return }
                 floatingGestureActive = true
                 floatingActionsSuppressed = true
-                // One-to-one while dragging; resting positions clamp on release.
                 floatingDragTranslation = value.translation
             }
             .onEnded { value in
@@ -571,7 +551,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     ? -value.translation.height : value.translation.height
                 let outwardVelocity = floatingCorner.isTop
                     ? -value.velocity.height : value.velocity.height
-                // Dismiss past the resting band or with a flick.
                 let dismissYBounds = floatingYBounds(
                     in: size,
                     window: window,
@@ -595,8 +574,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                     return
                 }
 
-                // Crossing a side edge is deliberate; a projected flick alone must not hide
-                // the window while the user is merely moving it between visible corners.
                 let horizontalIntent = abs(value.translation.width) > 100
                     && abs(value.translation.width) > abs(value.translation.height) * 1.25
                 let crossedSideEdge = actual.x < -12 || actual.x > size.width + 12
@@ -726,10 +703,8 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     }
 
     private func expandPlayer() {
-        // Delay the caption until the host finishes its handoff.
         captionPresentationReady = false
         chromePresentationReady = false
-        // Hide the corner buttons before their floating origin resets.
         withTransaction(Transaction(animation: nil)) {
             floatingChromeHiddenForExpansion = true
         }
@@ -872,7 +847,6 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     }
 
     private func finishFloatingDismissal() {
-        // Skip the removal transition; the renderer is already hidden.
         withTransaction(Transaction(animation: nil)) {
             player.dismiss()
         }

@@ -1,7 +1,6 @@
 import Foundation
 import OSLog
 
-/// Previous/Next navigation and playlist queue commands.
 @available(iOS 17.0, *)
 extension PlayerStateManager {
     // MARK: - Queue navigation
@@ -26,10 +25,7 @@ extension PlayerStateManager {
             load(next, skipRecommendations: !queueAcceptsRecommendations, expandPlayer: false)
             return
         }
-        // Queue at end. If this queue accepts recommendations and the user hasn't asked for
-        // repeat-all/repeat-one, refill from the last item's recommendations and try advancing
-        // again — that's the "endless queue" behavior: every time we hit the bottom, more recs
-        // refill behind us.
+        // Queue at end: refill from recommendations when accepted and repeat is off.
         guard queueAcceptsRecommendations,
               queue.repeatMode == .off,
               let seed = currentVideo ?? queue.items.last else {
@@ -51,8 +47,7 @@ extension PlayerStateManager {
         }
     }
 
-    /// Previously queued videos can become blocked while Settings is open. Skip them without
-    /// changing the currently playing item or looping forever under repeat-all/one.
+    /// Skips videos blocked after queueing, without changing the current item.
     private func nextUnblockedQueueVideo() -> Video? {
         for _ in 0..<queue.items.count {
             guard let next = queue.advance() else { return nil }
@@ -78,8 +73,6 @@ extension PlayerStateManager {
         )
     }
 
-    /// Starts playback with an explicit playlist context. Unlike a generic recommendation queue,
-    /// this retains the playlist title and continuation so the player can identify and extend it.
     // MARK: - Playlist context
 
     func loadPlaylist(
@@ -99,8 +92,7 @@ extension PlayerStateManager {
         recommendations.clearPlaylistItems()
     }
 
-    /// Restores History's playlist around a video that is already resolving or playing. The
-    /// AVPlayerItem is untouched; only the upcoming queue and playlist panel gain context.
+    /// Keeps the installed item; only the queue and panel gain context.
     func attachPlaylistFromHistory(
         _ details: PlaylistDetails,
         origin: PlaylistPlaybackOrigin,
@@ -138,9 +130,7 @@ extension PlayerStateManager {
         }
     }
 
-    /// Detaches playlist navigation without touching the installed AVPlayerItem or playhead.
-    /// The current video becomes a standalone recommendation seed; previously fetched suggestions
-    /// remain available while the normal refill path tops them up in the background.
+    /// Leaves the playlist without touching the installed item or playhead.
     func leavePlaylist() {
         guard let currentVideo, let playlist = activePlaylist else { return }
         let departedPlaylistID = playlist.id

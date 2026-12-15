@@ -14,14 +14,12 @@ final class SubscriptionFeedViewModel {
     private(set) var refreshedChannels = 0
     private(set) var refreshChannelCount = 0
     private(set) var hasLoaded = false
-    /// Changes after a fresh first page is committed, but not while paginating that page.
     private(set) var firstPageRevision = 0
     private(set) var failedChannels: [LocalSubscription] = []
     private(set) var isRefreshWarningDismissed = false
     private(set) var canLoadMore = false
     private(set) var lastRefreshAt: Date?
     private(set) var lastRefreshAttemptAt: Date?
-    /// Only a run that reached every subscribed channel advances the automatic refresh schedule.
     private(set) var lastCompleteRefreshAt: Date?
     private(set) var selectedGroupID: UUID?
 
@@ -104,7 +102,6 @@ final class SubscriptionFeedViewModel {
         if !Task.isCancelled, videos.isEmpty, hasSubscriptions { await refresh() }
     }
 
-    /// History changes affect progress only; preserve the feed rows and pagination.
     func refreshProgress() async {
         let generation = cacheGeneration
         let summary = await writer.watchHistorySummary(videoIDs: videos.map(\.id))
@@ -141,12 +138,8 @@ final class SubscriptionFeedViewModel {
             }
         }
         activeRefreshTask = task
-        // Once started, a refresh owns its work. Leaving Feed cancels its timer, not the
-        // in-flight channel batch; only the explicit Cancel action stops that batch.
         let result = await task.value
         guard activeRefreshID == refreshID else {
-            // A cancelled run may already have saved completed channels. Show those cached rows
-            // once its in-flight batch has drained, unless a newer refresh has started.
             if activeRefreshID == nil { await loadCache() }
             return
         }
@@ -180,9 +173,6 @@ final class SubscriptionFeedViewModel {
         log.info("Feed refresh completed: channels=\(result.succeeded, privacy: .public)/\(snapshot.count, privacy: .public), failed=\(result.failedChannels.count, privacy: .public), visible=\(videos.count, privacy: .public), newly visible IDs=\(newVisibleCount, privacy: .public)")
     }
 
-    /// Refreshes a rotating group of four subscribed channels without changing feed membership,
-    /// row order, pagination or the visible refresh indicator. The selected interval is between
-    /// batches, not a guarantee that every channel is revisited in that time.
     func refreshViewCountBatchIfDue(interval: FeedRefreshInterval) async {
         guard hasLoaded, !isRefreshing, activeViewCountTask == nil else { return }
         let lastAttempt = defaults.double(forKey: Self.lastViewCountBatchKey)
@@ -217,8 +207,6 @@ final class SubscriptionFeedViewModel {
         log.info("Updated cached view counts for \(changes.count, privacy: .public) feed videos")
     }
 
-    /// Retries only the channels whose refresh failed. Feed membership, pagination and row order
-    /// stay as they are, and the warning keeps whichever channels still fail.
     func retryFailedChannels() async {
         let channels = failedChannels
         guard !channels.isEmpty, !isRefreshing else { return }
@@ -255,8 +243,6 @@ final class SubscriptionFeedViewModel {
         }
         failedChannels = result.failedChannels
         isRefreshWarningDismissed = result.failedChannels.isEmpty
-        // Reload the cached rows so videos from the retried channels appear. Pagination is kept, so
-        // the reader stays where they were in the feed.
         await loadCache()
         isRefreshing = false
         showsRefreshProgress = false
@@ -292,8 +278,6 @@ final class SubscriptionFeedViewModel {
         await loadCache()
     }
 
-    /// Settings may change while Feed stays mounted behind the Settings sheet. Reorder the
-    /// already-loaded snapshots immediately; do not refetch or disturb watch progress.
     func refreshOrdering() {
         guard !cachedSnapshots.isEmpty else { return }
         videos = orderedVideos(from: cachedSnapshots)
@@ -335,8 +319,6 @@ final class SubscriptionFeedViewModel {
         let watchSummary = await writer.watchHistorySummary(videoIDs: refreshedVideos.map(\.id))
         let refreshDate = await writer.latestSubscriptionFeedRefreshDate()
         guard generation == cacheGeneration else { return }
-        // Commit rows and their progress together, rather than painting fresh rows with stale
-        // progress while the remaining persistence reads are suspended.
         cachedSnapshots = snapshots
         videos = refreshedVideos
         canLoadMore = refreshedVideos.count < totalCount

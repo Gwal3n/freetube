@@ -15,22 +15,17 @@ final class SearchViewModel {
     private(set) var submittedQuery: String?
     private(set) var suggestions: [SearchSuggestion] = []
     private(set) var results: SearchResult?
-    /// Advances only when a new first page replaces the results, not for continuation pages.
-    /// Filtered-result fill tasks use this to start once per search/refresh with a fixed budget.
+    /// Advances per new first page, so filtered fill starts once per search.
     private(set) var resultsRevision = 0
     private(set) var isLoading: Bool = false
     private(set) var didSearchFail = false
     private(set) var paginationFailed = false
     var errorState: ErrorState?
-    /// When `true`, upload/length presets that normally ride on InnerTube `params` are also
-    /// enforced locally (plain-query fallback, or no server params active).
+    /// Mirrors upload/length presets locally when InnerTube params are absent.
     private(set) var applyServerMirroredLocally = true
-    /// Presentation filters for the current result set. Reset whenever a new query is submitted
-    /// or results are cleared. Changing server-backed fields re-runs the search via
-    /// `serverFiltersDidChange(from:)`.
+    /// Presentation filters for the current results.
     var videoFilters = SearchVideoFilters()
-    /// Local watch history for the current result page. Owned here so filter fill and row chrome
-    /// share one PersistenceWriter pass instead of living in the view.
+    /// Local watch progress for the current page.
     private(set) var progressByVideoID: [String: Double] = [:]
     private(set) var watchStatusByVideoID: [String: WatchHistoryStatus] = [:]
 
@@ -42,11 +37,9 @@ final class SearchViewModel {
 
     private var autocompleteTask: Task<Void, Never>?
     private var searchGeneration = 0
-    /// Dedupes filtered-page prefetch after an explicit Load more / lookahead.
     private var lastFilteredPrefetch: FilteredPrefetchKey?
 
-    /// True while the field contains a new query that has not produced the visible result set.
-    /// SearchContent uses this to show live suggestions instead of stale results.
+    /// True while the field holds a query with no visible results yet.
     var isEditingNewQuery: Bool {
         let current = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !current.isEmpty else { return false }
@@ -63,8 +56,7 @@ final class SearchViewModel {
         self.videoService = videoService
     }
 
-    /// Returns an immediately playable seed for supported YouTube URLs. Metadata is deliberately
-    /// filled in separately so parsing a pasted URL never adds a blocking request before playback.
+    /// A playable seed for supported URLs; metadata fills in separately.
     func directVideo(from text: String) -> Video? {
         guard let id = YouTubeVideoLink.videoID(from: text) else { return nil }
         return YouTubeVideoLink.playbackSeed(for: id)
@@ -80,8 +72,7 @@ final class SearchViewModel {
         }
     }
 
-    /// Drops the previous search's results + suggestions so the embedding view can fall
-    /// back to its non-search state. Called when the search field is cleared.
+    /// Clears results and suggestions when the field is cleared.
     func clearResults() {
         searchGeneration &+= 1
         results = nil
@@ -203,8 +194,7 @@ final class SearchViewModel {
         guard !submittedQuery.isEmpty else { return }
         searchGeneration &+= 1
         let generation = searchGeneration
-        // A pending autocomplete request must never win the race with an explicit keyboard or
-        // suggestion submission and put suggestions back over the requested results.
+        // A pending autocomplete must not win against an explicit submission.
         if query != submittedQuery {
             query = submittedQuery
         }
@@ -289,15 +279,14 @@ final class SearchViewModel {
         }
     }
 
-    /// Re-runs search when server-backed filters change; ignores local-only edits and empty results.
+    /// Re-runs search when server-backed filters change.
     func serverFiltersDidChange(from oldValue: SearchVideoFilters) {
         guard oldValue.serverRequestKey != videoFilters.serverRequestKey else { return }
         guard submittedQuery != nil, results != nil, !isEditingNewQuery else { return }
         Task { await reloadForServerFilters() }
     }
 
-    /// Re-runs the current query after a server-backed filter change. Keeps the list mounted so
-    /// local-only filters can keep trimming without a flash back to history.
+    /// Keeps the list mounted so only a server-backed change reloads.
     private func reloadForServerFilters() async {
         guard let submittedQuery else { return }
         searchGeneration &+= 1
@@ -326,8 +315,7 @@ final class SearchViewModel {
         }
     }
 
-    /// Tries InnerTube `params` when present; on failure retries the plain query and mirrors
-    /// those presets locally instead of asking the user to flip a mode switch.
+    /// Retries the plain query when InnerTube params fail.
     private func fetchFirstPage(
         query: String,
         generation: Int,
@@ -394,7 +382,6 @@ final class SearchViewModel {
             guard !Task.isCancelled, q == query, !isLoading else { return }
             suggestions = fetched
         } catch {
-            // Autocomplete failures are silent.
             log.debug("Autocomplete failed: \(String(describing: error), privacy: .public)")
         }
     }

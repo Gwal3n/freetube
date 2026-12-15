@@ -10,27 +10,21 @@ struct VideoInfo: Sendable {
     let recommended: [Video]
     let recommendedContinuationToken: String?
     let viewCountText: String?
-    /// Watch-page text only when its count renderer explicitly marks it as live viewership.
+    /// Present only when the count renderer marks it as live viewership.
     let liveViewerCountText: String?
     let uploadDateText: String?
     let chapters: [VideoChapter]
     let captionTracks: [VideoCaptionTrack]
     let storyboard: VideoStoryboard?
-    /// Initial token and availability extracted from the same MoreVideoInfosResponse as details.
-    /// Keeping them here lets background prefetch avoid issuing that response twice.
+    /// From the same response as details, so prefetch does not fetch twice.
     let commentsContinuationToken: String?
     let commentsCountText: String?
     let commentsAvailability: CommentThread.Availability
-    /// YouTube's own comments-entry teaser. This is an excerpt only: the response does not expose
-    /// its comment ID or author name, so consumers must not model it as a complete `Comment`.
+    /// YouTube's comments-entry teaser; an excerpt, not a complete `Comment`.
     let teaserCommentText: String?
-    /// The HLS playlist URL (if available). Per `VideoInfosResponse` docs, this URL is consumable by
-    /// `AVPlayer` directly. Prefer it over per-format URLs unless a specific quality is required.
+    /// HLS playlist URL, preferred over per-format URLs.
     let streamingURL: URL?
-    /// Formats already provided by `VideoInfosResponse` — combined audio+video streams (in `defaultFormats`)
-    /// plus adaptive audio-only/video-only streams (in `downloadFormats`). These come from the iOS-client
-    /// player endpoint and have direct URLs (no signature cipher), so they work without the player-JS scrape
-    /// that `VideoInfosWithDownloadFormatsResponse` requires.
+    /// Direct-URL formats from the iOS client; no signature cipher needed.
     let formats: [VideoFormat]
 }
 
@@ -50,13 +44,10 @@ protocol VideoServicing: Sendable {
     func fetchMoreInfo(id: String) async throws -> VideoInfo
     func fetchCaptionCues(track: VideoCaptionTrack) async throws -> [VideoCaptionCue]
     func fetchRecommendedVideos(continuation: String) async throws -> RecommendedVideosPage
-    /// Alternate fetch using the `TVHTML5_SIMPLY_EMBEDDED_PLAYER` client — same response shape
-    /// as `fetchInfo`, but the returned per-format URLs aren't PoT-protected. Used by the resolver
-    /// as a fallback when the iOS client gives us only PoT-locked adaptive streams.
+    /// `TVHTML5_SIMPLY_EMBEDDED_PLAYER` fallback, whose URLs are not PoT-protected.
     func fetchInfoViaTVHTML5(id: String) async throws -> VideoInfo
 }
 
-/// Wraps `VideoInfosResponse`, `VideoInfosWithDownloadFormatsResponse`, `MoreVideoInfosResponse`.
 nonisolated final class VideoService: VideoServicing {
     private let client: YouTubeKitClient
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "VideoService")
@@ -67,8 +58,7 @@ nonisolated final class VideoService: VideoServicing {
 
     func fetchInfo(id: String) async throws -> VideoInfo {
         log.info("fetchInfo[IOS] start id=\(id, privacy: .public)")
-        // `VideoInfosResponse` requires a `visitorData` token. Bootstrap may not have completed yet
-        // if the user taps a video immediately on launch; ensureVisitorData no-ops when one's already set.
+        // `VideoInfosResponse` needs `visitorData`, which bootstrap may not have set yet.
         await client.ensureVisitorData()
         do {
             let rawResponse = try await VideoInfosWithRawDurationResponse.sendThrowingRequest(
@@ -194,9 +184,7 @@ nonisolated final class VideoService: VideoServicing {
         }
     }
 
-    /// Fetches the selected source track only on demand. The signed URL remains memory-only and
-    /// the cookie-free session never persists it. JSON3 is compact; TTML matches NewPipe's
-    /// preferred subtitle format when JSON3 is unavailable.
+    /// Signed URLs stay memory-only; JSON3 first, then TTML.
     func fetchCaptionCues(track: VideoCaptionTrack) async throws -> [VideoCaptionCue] {
         if track.url.isFileURL {
             return try await OfflineCaptionStore.shared.cues(at: track.url)
@@ -338,8 +326,7 @@ nonisolated final class VideoService: VideoServicing {
         _ plainCues: [VideoCaptionCue],
         applyingStylesFrom styledCues: [VideoCaptionCue]
     ) -> [VideoCaptionCue] {
-        // Keep b5i's known-working timing and text. Style only matching JSON3 cues, so a
-        // changed or unfamiliar event shape cannot silently alter caption playback.
+        // Keep b5i's timing; only matching JSON3 cues get styles.
         guard plainCues.count == styledCues.count else { return plainCues }
         return zip(plainCues, styledCues).map { plain, styled in
             guard abs(plain.startTime - styled.startTime) < 0.05,
@@ -357,8 +344,7 @@ nonisolated final class VideoService: VideoServicing {
     }
 
     private static func captionText(_ raw: String) -> String {
-        // b5i's JSON3 path is already plain UTF-8. Its XML fallback may still carry common
-        // entities on iOS, so decode them without invoking the expensive HTML importer.
+        // Decode entities without the expensive HTML importer.
         raw.replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
@@ -410,9 +396,7 @@ nonisolated final class VideoService: VideoServicing {
         return repairingSplitTimestamps(in: mapped)
     }
 
-    /// YouTube occasionally splits the first digit of a timestamp into the preceding plain-text
-    /// run (for example `"1" + "0:42"`). Join that digit run back onto the linked timestamp so
-    /// both its blue range and its seek destination describe the complete `10:42` value.
+    /// Rejoin a digit YouTube splits off a timestamp ("1" + "0:42").
     private static func repairingSplitTimestamps(
         in parts: [VideoDescriptionPart]
     ) -> [VideoDescriptionPart] {
@@ -448,7 +432,7 @@ nonisolated final class VideoService: VideoServicing {
         return repaired
     }
 
-    /// YouTube commonly returns compact counts (`48K`, `1.2M`) rather than integer strings.
+    /// YouTube often returns compact counts (`48K`, `1.2M`).
     private static func count(from text: String?) -> Int? {
         guard var value = text?
             .trimmingCharacters(in: .whitespacesAndNewlines)

@@ -4,7 +4,6 @@ import OSLog
 import SwiftData
 import UIKit
 
-/// Single source of truth for playback; injected via the SwiftUI environment.
 @available(iOS 17.0, *)
 @MainActor
 @Observable
@@ -12,9 +11,7 @@ final class PlayerStateManager {
     enum LoadState: Equatable {
         case idle
         case resolving
-        /// Candidate installed and `play()` issued; waiting for `.readyToPlay`.
         case buffering
-        /// File transfer. `progress` is 0…1 when known; `phase` is video/audio/stream.
         case downloading(progress: Double?, phase: String?)
         case readyToPlay
         case failed(String)
@@ -23,7 +20,6 @@ final class PlayerStateManager {
     // MARK: - Published state
 
     private(set) var currentVideo: Video?
-    /// Artwork for Now Playing and the player backdrop.
     private(set) var currentArtwork: UIImage?
     var loadState: LoadState = .idle {
         didSet {
@@ -32,19 +28,13 @@ final class PlayerStateManager {
             }
         }
     }
-    /// True from a new video's load until its saved resume position is applied (or skipped).
     @ObservationIgnored var holdsSponsorBlockAskForResume = false
     var isPlaying: Bool = false
-    /// True only when the current item reached its natural end and no automatic transition
-    /// replaced it.
     var hasEnded: Bool = false
     var elapsed: TimeInterval = 0
     var duration: TimeInterval = 0
-    /// Loaded ranges; HLS can leave gaps, so keep each range separate.
     var bufferedRanges: [ClosedRange<TimeInterval>] = []
-    /// The current live item's newest contiguous DVR window; it moves as the broadcast advances.
     var liveSeekableRange: ClosedRange<TimeInterval>?
-    /// Some HLS items cannot step frames; ready on-demand video falls back to fine seeking.
     var canStepFrameBackward: Bool {
         guard case .readyToPlay = loadState,
               currentVideo?.isLive != true,
@@ -65,7 +55,6 @@ final class PlayerStateManager {
         return (pendingSeekTarget ?? elapsed) < duration
     }
     var playbackRate: Double
-    /// Requested transport rate, capped until a ready item supports fast-forward.
     var effectivePlaybackRate: Double
     var isPreparingFastPlayback = false
     var fastPlaybackPreparation: FastPlaybackLocalFileService.ProgressUpdate?
@@ -79,7 +68,6 @@ final class PlayerStateManager {
     var sponsorBlockSegments: [SponsorBlockSegment] { sponsorBlockCoordinator.segments }
     var chapters: [VideoChapter] = []
     var youtubeChapters: [VideoChapter] = []
-    /// True when displayed chapters come from SponsorBlock community submissions.
     var usesCommunityChapters = false
     var storyboard: VideoStoryboard?
     var captionTracks: [VideoCaptionTrack] = []
@@ -87,42 +75,28 @@ final class PlayerStateManager {
     var isLoadingMoreRecommendations: Bool { recommendations.isLoadingMore }
     var activePlaylist: Playlist? { playlistContext.playlist }
     var activePlaylistOrigin: PlaylistPlaybackOrigin? { playlistContext.origin }
-    /// Increments per video load so late async results cannot attach to another playback.
     private(set) var playbackSessionID = 0
     var isLoadingMorePlaylistVideos: Bool { playlistContext.isLoadingMore }
     var playlistRecommendations: [Video] { recommendations.playlistItems }
     var manualQueue: [Video] { manualQueueController.items }
     var queueNotice: PlayerManualQueueController.Notice? { manualQueueController.notice }
-    /// Display-correct dimensions reported by AVPlayerItem after its tracks become ready.
     var videoPresentationSize: CGSize = .zero
-    /// Consumed by PlayerSurface to end an automatic PiP session.
     private(set) var pipDismissalRequest = 0
-    /// Consumed by `SwiftUIPlayerContainer` to expand after staging its artwork.
     var playerExpansionRequest = 0
-    /// Consumed by the container for its video-only collapse transition.
     var playerCollapseRequest = 0
     @ObservationIgnored var pendingCollapseCompletion: (sessionID: Int, action: () -> Void)?
-    /// Width of the in-app floating video; optionally restored between launches.
     var floatingMiniPlayerWidth: CGFloat = 216
-    /// Screen-space frame of the thumbnail that started the expansion.
     var launchSourceFrame: CGRect?
     @ObservationIgnored var pendingLaunchSource: (videoID: String, frame: CGRect)?
     var miniPlayerVisible: Bool = false
     var fullScreenPresented: Bool = false
-    /// While set, the container's global drag pauses for a panel's vertical gestures.
     var activePanel: PlayerPanel?
-    /// The one sheet the expanded player is showing. Presented by `FullScreenPlayer`.
     var activeSheet: PlayerSheet?
-    /// Bottom edge of the visible video surface in expanded-player coordinates.
     var expandedPlayerSurfaceHeight: CGFloat = 0
     var playerPanelAtTop: Bool = true
-    /// Disabled while in-place portrait fullscreen owns the whole viewport.
     var playerPresentationGestureEnabled: Bool = true
-    /// In-place portrait fullscreen, which extends the player under the status bar.
     var portraitPlayerFullscreenActive: Bool = false
-    /// True after the container accepted a downward collapse drag.
     var playerPresentationGestureActive: Bool = false
-    /// The video surface owns the touch while hold-for-speed is active.
     var playerHoldGestureActive: Bool = false
 
     func removeFromUpNext(videoID: String) {
@@ -149,15 +123,13 @@ final class PlayerStateManager {
         if activePanel == .liveChat { activePanel = nil }
     }
 
-    /// Opens a panel, or closes it when it is the one already open.
     func togglePanel(_ panel: PlayerPanel) {
         activePanel = activePanel == panel ? nil : panel
     }
 
     // MARK: - AVPlayer
 
-    /// `AVQueuePlayer` so the queue can preload items. Load via `swap(to:)`:
-    /// `replaceCurrentItem` is a no-op on an empty queue.
+    /// Load items with `swap(to:)`: `replaceCurrentItem` is a no-op on an empty queue.
     let player = AVQueuePlayer()
 
     // MARK: - Collaborators
@@ -175,7 +147,6 @@ final class PlayerStateManager {
     let preferences: UserPreferences
     let log = AppLog(subsystem: "com.leshko.freetube", category: "PlayerStateManager")
 
-    /// False for curated queues; true for standalone loads that auto-fill Up Next.
     var queueAcceptsRecommendations = true
 
     var playbackHistory = PlayerPlaybackHistory()
@@ -191,16 +162,13 @@ final class PlayerStateManager {
     @ObservationIgnored let observations = PlayerObservationStore()
     weak var acceptedStreamItem: AVPlayerItem?
     var acceptedStreamStrategy: PlaybackStrategy?
-    /// One post-start recovery pass per video.
     var didAttemptPlaybackRecovery = false
-    /// Transport intent, independent of AVPlayer pausing a failed item.
     var wantsPlayback = false
 
     var itemLoadStartedAt: Date?
     let itemDiagnostics = PlayerItemDiagnostics()
     @ObservationIgnored var fastPlayback = PlayerFastPlaybackState()
     var pendingSeekTarget: TimeInterval?
-    /// The active track's cadence; HLS may not expose one, so seeking assumes 30 fps.
     @ObservationIgnored var observedFrameRate: (item: AVPlayerItem, fps: Double)?
     var seekRequestID = 0
     var audioModeSwitchGeneration = 0
@@ -235,7 +203,6 @@ final class PlayerStateManager {
             self.floatingMiniPlayerWidth = savedWidth.isFinite
                 ? min(420, max(120, CGFloat(savedWidth))) : 216
         }
-        // Keep the ended item for replay; the queue advances manually.
         player.actionAtItemEnd = .pause
         // No automatic HLS caption selection.
         player.appliesMediaSelectionCriteriaAutomatically = false
@@ -280,7 +247,6 @@ final class PlayerStateManager {
 
     // MARK: - Public commands
 
-    /// Plays an on-disk file without YouTube resolution (Link downloads / arbitrary local media).
     func loadLocalFile(at fileURL: URL, title: String, source: String?, thumbnailURL: URL?) {
         log.info("loadLocalFile path=\(fileURL.path, privacy: .public) title=\"\(title, privacy: .public)\"")
         playbackSessionID &+= 1
@@ -289,7 +255,6 @@ final class PlayerStateManager {
         didAttemptPlaybackRecovery = false
         resetFastPlaybackState()
         if sleepTimerOption == .endOfVideo { setSleepTimer(.off) }
-        // Local files pick audio mode by extension.
         playbackQuality = ["m4a", "mp3", "aac", "opus", "ogg", "wav", "flac"]
             .contains(fileURL.pathExtension.lowercased()) ? .audioOnly : .auto
         resolutionTask?.cancel()
@@ -313,7 +278,6 @@ final class PlayerStateManager {
         if isPlaying { pause() }
         if !player.items().isEmpty { player.removeAllItems() }
 
-        // Synthetic Video so the existing player chrome works for arbitrary files.
         let synthetic = Video(
             id: "fetch-" + UUID().uuidString,
             title: title,
@@ -329,7 +293,6 @@ final class PlayerStateManager {
             isShort: false
         )
         currentVideo = synthetic
-        // URL files stay out of the recommendation queue.
         queueAcceptsRecommendations = false
         presentPlayer(for: synthetic.id, expanded: true)
         elapsed = 0
@@ -349,7 +312,6 @@ final class PlayerStateManager {
         play()
     }
 
-    /// Loads a video. Pass `skipRecommendations` for curated queues; `expandPlayer: false` for auto-advance.
     func load(
         _ video: Video,
         autoplay: Bool = true,
@@ -362,7 +324,6 @@ final class PlayerStateManager {
         log.info("load(\(video.id, privacy: .public)) autoplay=\(autoplay, privacy: .public) skipRecs=\(skipRecommendations, privacy: .public)")
         if localFileURL == nil, currentVideo?.id == video.id {
             if case .failed = loadState {
-                // A second tap retries a failed resolution.
             } else {
                 log.info("load: current video selected again; expanding without restarting playback")
                 if expandPlayer {
@@ -378,7 +339,6 @@ final class PlayerStateManager {
         resetFastPlaybackState()
         log.info("Playback speed for new video: default=\(self.playbackRate, privacy: .public)x")
         if sleepTimerOption == .endOfVideo { setSleepTimer(.off) }
-        // Adopt a quality changed in Settings for the next video.
         let preferredQuality = preferences.preferredQuality
         if playbackQuality != preferredQuality {
             playbackQuality = preferredQuality
@@ -397,7 +357,6 @@ final class PlayerStateManager {
         holdsSponsorBlockAskForResume = true
         clearChapterState()
         clearLiveChatSession()
-        // Prefetched comments belong to the previous video.
         VideoContentPrefetchStore.shared.invalidateComments(for: video.id)
         storyboard = nil
         captionTracks = []
@@ -420,7 +379,6 @@ final class PlayerStateManager {
             playlistContext.clear()
             recommendations.clearPlaylistItems()
         }
-        // Stop the previous video so its audio does not continue during the new download.
         if isPlaying {
             log.info("load: pausing current playback before resolving new video")
             pause()
@@ -432,7 +390,6 @@ final class PlayerStateManager {
         }
         currentVideo = video
         watchHistory.reset()
-        // Each standalone video gets a fresh recommendation set.
         if skipRecommendations {
             if !isPlaylistInterlude {
                 queue.setCurrent(video)
@@ -449,7 +406,6 @@ final class PlayerStateManager {
         )
         presentPlayer(for: video.id, expanded: expandPlayer)
         loadState = .resolving
-        // Clear transport before the new item installs.
         elapsed = 0
         duration = 0
         observations.clearLoadedTimeRanges()
@@ -470,7 +426,6 @@ final class PlayerStateManager {
         }
     }
 
-    /// Replaces metadata without restarting stream resolution.
     func enrichCurrentVideo(with video: Video) {
         guard currentVideo?.id == video.id else { return }
         currentVideo = video
@@ -481,12 +436,10 @@ final class PlayerStateManager {
         updateNowPlaying()
     }
 
-    /// Applies ancillary metadata while it still matches the selected video.
     func installVideoDetails(_ info: VideoInfo, for videoID: String) {
         guard let current = currentVideo, current.id == videoID else { return }
         if !info.video.title.isEmpty,
            (current.title == "YouTube video" || current.title.isEmpty || current.channelID.isEmpty) {
-            // Keep the title the playback response supplied.
             let needsTitle = current.title == "YouTube video" || current.title.isEmpty
             enrichCurrentVideo(with: Video(
                 id: current.id,
@@ -537,7 +490,6 @@ final class PlayerStateManager {
         applyEffectivePlaybackRate()
         player.play()
         isPlaying = true
-        // `play()` starts at the base rate; apply a temporary hold speed afterwards.
         if fastPlayback.temporaryRate != nil, player.currentItem?.status == .readyToPlay {
             player.rate = Float(effectivePlaybackRate)
         }
@@ -549,7 +501,6 @@ final class PlayerStateManager {
         reconcilePlaybackRate()
     }
 
-    /// Retries resolution for the current video, keeping the queue and presentation.
     func retryFailedPlayback() {
         guard case .failed = loadState,
               let video = currentVideo, !video.id.hasPrefix("fetch-") else { return }
@@ -591,7 +542,6 @@ final class PlayerStateManager {
         persistCurrentPlaybackProgress(force: true)
     }
 
-    /// The transport intent while a stream resolves or buffers.
     var showsPlayingState: Bool {
         switch loadState {
         case .resolving, .buffering:
@@ -610,7 +560,6 @@ final class PlayerStateManager {
         pipDismissalRequest &+= 1
     }
 
-    /// Restarts the current item without resolving its stream again.
     func replay() {
         guard player.currentItem != nil else { return }
         log.info("replay()")
@@ -623,7 +572,6 @@ final class PlayerStateManager {
         reconcilePlaybackRate()
     }
 
-    /// Plays a search result next without interrupting playback.
     func enqueueNext(_ video: Video) {
         guard let currentVideo,
               manualQueueController.enqueueNext(video, currentVideoID: currentVideo.id) else { return }
@@ -635,7 +583,6 @@ final class PlayerStateManager {
         log.info("Added \(video.id, privacy: .public) to manual queue")
     }
 
-    /// Plays a queue choice, keeping a playlist interlude's position.
     func playManualQueueItem(_ video: Video, expandPlayer: Bool = true) {
         guard manualQueue.contains(where: { $0.id == video.id }) else { return }
         manualQueueController.remove(video.id)
@@ -685,7 +632,6 @@ final class PlayerStateManager {
         log.info("Player muted=\(self.isMuted, privacy: .public)")
     }
 
-    /// Sets this player's volume; unmutes when raised above zero.
     func setPlaybackVolume(_ volume: Float) {
         let boundedVolume = min(1, max(0, volume))
         player.volume = boundedVolume
@@ -704,7 +650,6 @@ final class PlayerStateManager {
         log.info("Loop current video=\(self.queue.repeatMode == .one, privacy: .public)")
     }
 
-    /// Stops playback after a duration or at the end of the current video.
     func setSleepTimer(_ option: SleepTimerOption) {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
@@ -779,7 +724,6 @@ final class PlayerStateManager {
 
     func finishPlaybackSetup(video: Video, skipRecommendations: Bool) {
         log.info("resolveAndPlay: finished happy-path for \(video.id, privacy: .public)")
-        // Recommendation fill via /next; skip only for Play all / Shuffle all.
         if !skipRecommendations || activePlaylist != nil {
             scheduleRecommendationFill(for: video)
         }
@@ -861,7 +805,6 @@ final class PlayerStateManager {
         )
     }
 
-    /// Republish Now Playing when FreeTube is the only audio source.
     private func publishNowPlayingWhenAlone() {
         guard preferences.allowAudioMixing,
               !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
@@ -870,7 +813,6 @@ final class PlayerStateManager {
         updateNowPlaying()
     }
 
-    /// Updates `currentArtwork` from cache, DownloadsStore xattr, then Kingfisher network.
     private func refreshArtwork(for video: Video) {
         currentArtwork = nil
         let immediate = PlayerArtworkResolver.immediateArtwork(for: video)
@@ -882,7 +824,6 @@ final class PlayerStateManager {
         PlayerArtworkResolver.retrieveArtwork(for: video) { [weak self, videoID = video.id] image in
             Task { @MainActor in
                 guard let self else { return }
-                // Ignore the result if another video started.
                 guard self.currentVideo?.id == videoID else { return }
                 self.currentArtwork = image
                 self.updateNowPlaying()

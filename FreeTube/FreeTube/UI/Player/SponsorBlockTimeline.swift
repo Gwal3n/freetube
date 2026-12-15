@@ -24,21 +24,18 @@ struct SponsorBlockTimeline: View {
     @State private var scrubChapterID: VideoChapter.ID?
     @State private var chapterHapticTrigger = 0
 
-    /// Where the thumb points. While scrubbing this is the target; the progress fill, elapsed
-    /// clock, and chapter label keep showing actual playback until the seek is committed.
+    /// The scrub target; playback values stay until the seek commits.
     private var displayedTime: TimeInterval { dragTime ?? previewElapsed ?? elapsed }
     private var isScrubbing: Bool { dragTime != nil || previewElapsed != nil }
-    /// The playback chapter. It fades out while scrubbing: the seek preview names the target
-    /// chapter beside its timestamp, and this label would sit under that preview.
+    /// Playback chapter; the seek preview names the target while scrubbing.
     private var currentChapter: VideoChapter? {
-        // Match chapter-list highlighting: tolerate brief AVPlayer undershoot after a seek.
+        // Tolerate a brief AVPlayer undershoot after a seek.
         chapters.last { $0.startTime <= elapsed + 0.35 }
     }
 
     private static let trackHeight: CGFloat = 4
     private static let highlightedTrackHeight: CGFloat = 8
 
-    /// The chapter under the thumb while scrubbing, enlarged when that preference is on.
     private var highlightedChapterRange: ClosedRange<TimeInterval>? {
         guard highlightsScrubbedChapter, isScrubbing, duration > 0,
               let index = chapters.lastIndex(where: { $0.startTime <= displayedTime }) else { return nil }
@@ -106,8 +103,7 @@ struct SponsorBlockTimeline: View {
                 ZStack(alignment: .leading) {
                     track(width: width, playbackProgress: playbackProgress, highlight: highlight)
 
-                    // Full-video labels are annotations, never a seek target. Keep their slim
-                    // stripe below the progress track so the playback position stays clear.
+                    // Keep full-video labels below the progress track.
                     if showFullVideoSeekStripe, let fullVideoLabel {
                         Capsule()
                             .fill(sponsorColors.color(for: fullVideoLabel))
@@ -126,9 +122,7 @@ struct SponsorBlockTimeline: View {
                             .offset(x: width * fraction(for: segment.startTime))
                     }
 
-                    // Fine gaps divide the shared progress track without competing visually with
-                    // SponsorBlock's colored ranges. The first chapter starts at zero, so only
-                    // later boundaries need a marker. Dense chapter lists get hairline gaps.
+                    // Hairline markers at chapter boundaries after zero.
                     ForEach(chapters.filter { $0.startTime > 0 }) { chapter in
                         Rectangle()
                             .fill(.black)
@@ -191,8 +185,7 @@ struct SponsorBlockTimeline: View {
         }
     }
 
-    /// Emits one light selection tick when a drag crosses a chapter boundary. The first chapter
-    /// under the finger establishes the baseline silently so touching the scrubber does not buzz.
+    /// One tick per crossed chapter; the first touch only sets the baseline.
     private func updateChapterHaptic(at time: TimeInterval) {
         guard let chapterID = chapters.last(where: { $0.startTime <= time })?.id else { return }
         defer { scrubChapterID = chapterID }
@@ -200,9 +193,7 @@ struct SponsorBlockTimeline: View {
         chapterHapticTrigger &+= 1
     }
 
-    /// Base, buffered, and played layers drawn once at the enlarged height and clipped to the
-    /// track's outline. The scrubbed chapter is the same layers seen through a taller window, so
-    /// its colors match the rest of the track exactly; only the played fill gains saturation.
+    /// Track layers for the base, buffered and played states, clipped to the outline.
     private func track(
         width: CGFloat,
         playbackProgress: CGFloat,
@@ -236,7 +227,6 @@ struct SponsorBlockTimeline: View {
         ))
     }
 
-    /// SponsorBlock ranges match the track's thickness, including inside the enlarged chapter.
     private func segmentHeight(
         _ segment: SponsorBlockSegment,
         in highlight: ClosedRange<TimeInterval>?

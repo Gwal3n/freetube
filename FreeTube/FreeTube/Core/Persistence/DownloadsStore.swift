@@ -13,28 +13,16 @@ final class DownloadsStore {
 
     nonisolated static let didChange = Notification.Name("com.leshko.freetube.downloadsDidChange")
 
-    /// xattr key holding the serialized `DownloadMetadata` for a file. App-prefixed so
-    /// other tools (Files.app, Finder) don't show it as plain text.
     nonisolated static let metadataXattrKey = "com.leshko.freetube.downloadMetadata"
 
-    /// JPEG compression target. ~10 KB at 200×112 for typical YouTube thumbnails — fits
-    /// comfortably in an xattr value with room to spare.
     nonisolated static let thumbnailMaxWidth: CGFloat = 200
     nonisolated static let thumbnailJpegQuality: CGFloat = 0.55
 
-    /// Current snapshot. `@Observable` re-emits on assignment. Always assigned on the main
-    /// actor at the end of a background scan — views observe via SwiftUI's standard
-    /// observation tracking.
     private(set) var entries: [DownloadEntry] = []
-    /// True while a background scan is in flight. `SettingsScreen` and others can read this
-    /// to show a spinner next to the cache-size label on first launch.
     private(set) var isScanning: Bool = false
 
     @ObservationIgnored private let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadsStore")
     @ObservationIgnored private var notificationObserver: NSObjectProtocol?
-    /// Most recent in-flight scan. Cancelled before starting a new one so back-to-back
-    /// `didChange` notifications can't pile up several stale scans whose late completions
-    /// would overwrite each other in arbitrary order.
     @ObservationIgnored private var scanTask: Task<Void, Never>?
 
     private init() {
@@ -50,7 +38,6 @@ final class DownloadsStore {
         refresh()
     }
 
-    /// Moves legacy `Documents/Downloads/` files up to Documents root (idempotent, sync on init).
     private nonisolated static func migrateLegacyDownloadsFolder() {
         let docs = downloadsDirectory()
         let legacy = docs.appendingPathComponent("Downloads", isDirectory: true)
@@ -73,7 +60,6 @@ final class DownloadsStore {
 
     // MARK: - Read
 
-    /// Scans Documents off-main; cancels any in-flight scan so only the latest result lands.
     func refresh() {
         scanTask?.cancel()
         isScanning = true
@@ -88,7 +74,6 @@ final class DownloadsStore {
         }
     }
 
-    /// Sorted filesystem scan + xattr decode (newest first).
     private nonisolated static func scanDirectory() async -> [DownloadEntry] {
         let dir = downloadsDirectory()
         let fileURLs = (try? FileManager.default.contentsOfDirectory(
@@ -116,15 +101,11 @@ final class DownloadsStore {
         return Self.readMetadata(at: fileURL)
     }
 
-    /// Folder names in use, case-insensitively sorted. A folder exists while a download uses it.
     var folders: [String] {
         Set(entries.compactMap { $0.folder })
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    /// Files a download into `folder`, or back to the top level with `nil`. Seeding metadata
-    /// lets an orphan (a file copied in from Files.app) be filed too. Posts `didChange` so
-    /// every list reloads.
     func move(at fileURL: URL, to folder: String?) {
         if Self.apply(folder: folder, at: fileURL, seedTitle: fileURL.deletingPathExtension().lastPathComponent) {
             log.info("moved \(fileURL.lastPathComponent, privacy: .public) to folder \(folder ?? "none", privacy: .public)")
@@ -134,8 +115,6 @@ final class DownloadsStore {
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
-    /// Files every download in `folder` into `newName`, or back to the top level with `nil`.
-    /// Rewrites the files off-main and posts one `didChange` for the whole batch.
     func moveAll(inFolder folder: String, to newName: String?) async {
         let fileURLs = entries.filter { $0.folder == folder }.map(\.fileURL)
         guard !fileURLs.isEmpty else { return }
@@ -148,7 +127,6 @@ final class DownloadsStore {
 
     // MARK: - Write
 
-    /// Writes metadata xattr off-main (thumbnail compress + duration probe), then posts `didChange`.
     func write(
         videoID: String,
         title: String,
@@ -159,8 +137,6 @@ final class DownloadsStore {
         folder: String? = nil,
         at fileURL: URL
     ) async {
-        // Capture all inputs by value (they're all Sendable types) so the detached task
-        // doesn't pin any actor-isolated reference.
         await Task.detached(priority: .utility) {
             let thumb = rawThumbnail.flatMap(Self.compressedThumbnail(_:))
             let duration = await Self.readDuration(at: fileURL)
@@ -179,7 +155,6 @@ final class DownloadsStore {
                 let blob = try PropertyListEncoder().encode(metadata)
                 try FileXattr.write(blob, key: Self.metadataXattrKey, at: fileURL)
             } catch {
-                // Logging happens on main below — only if needed.
             }
             await MainActor.run {
                 NotificationCenter.default.post(name: Self.didChange, object: nil)
@@ -187,7 +162,6 @@ final class DownloadsStore {
         }.value
     }
 
-    /// Deletes the file and posts `didChange`.
     func delete(at fileURL: URL) {
         do {
             try FileManager.default.removeItem(at: fileURL)
@@ -202,9 +176,6 @@ final class DownloadsStore {
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
-    /// Delete a playlist's media as one batch, off the main actor. Missing files are already
-    /// removed; any genuine failures are reported so the playlist record can be retained for
-    /// another attempt. A single notification avoids a full directory scan per video.
     func deleteFiles(at urls: [URL]) async -> Bool {
         let failed = await Task.detached(priority: .utility) {
             var failures: [String] = []
@@ -230,12 +201,10 @@ final class DownloadsStore {
 
     // MARK: - Internals
 
-    /// Documents root (Files app sharing); SwiftData lives under Application Support.
     nonisolated static func downloadsDirectory() -> URL {
         AppDirectories.documents
     }
 
-    /// Stat + xattr for one file; duration from xattr or AVURLAsset. Nil only if the file vanished.
     private nonisolated static func makeEntry(from url: URL) async -> DownloadEntry? {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
@@ -261,15 +230,11 @@ final class DownloadsStore {
         return try? PropertyListDecoder().decode(DownloadMetadata.self, from: blob)
     }
 
-    /// Rewrites one file's folder. A file with no metadata gets a minimal record around
-    /// `seedTitle`, so an orphan can be filed with its filename as title and no channel.
     private nonisolated static func apply(folder: String?, at fileURL: URL, seedTitle: String?) -> Bool {
         let metadata: DownloadMetadata
         if let stored = readMetadata(at: fileURL) {
             metadata = stored.withFolder(folder)
         } else {
-            // An orphan at the top level has nothing to file; one going into a folder needs a
-            // record to hold that folder.
             guard folder != nil else { return true }
             guard let seedTitle else { return false }
             let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
@@ -294,7 +259,6 @@ final class DownloadsStore {
         }
     }
 
-    /// Local-file duration via AVURLAsset; call only off-main.
     nonisolated static func readDuration(at url: URL) async -> TimeInterval? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let asset = AVURLAsset(url: url)
@@ -313,8 +277,6 @@ final class DownloadsStore {
         return resized.jpegData(compressionQuality: thumbnailJpegQuality)
     }
 
-    /// Rewrites xattrs that still store signed stream URLs from older builds. Returns the
-    /// number of files updated. Safe to call off-main; posts `didChange` via the caller.
     nonisolated static func scrubSensitiveOriginalURLsOffMain() -> Int {
         let dir = downloadsDirectory()
         let fileURLs = (try? FileManager.default.contentsOfDirectory(
@@ -360,13 +322,11 @@ struct DownloadEntry: Identifiable, Sendable {
     let metadata: DownloadMetadata?
     let fileSize: Int64
     let modifiedAt: Date
-    /// Pre-resolved off-main; never probe AVURLAsset from a SwiftUI body.
     let duration: TimeInterval?
 
     var id: String { fileURL.path }
     var videoID: String { metadata?.videoID ?? fileURL.deletingPathExtension().lastPathComponent }
     var folder: String? { metadata?.folder }
 
-    /// Newest-first sort date; metadata first, file age for orphans.
     nonisolated var sortDate: Date { metadata?.downloadedAt ?? modifiedAt }
 }
