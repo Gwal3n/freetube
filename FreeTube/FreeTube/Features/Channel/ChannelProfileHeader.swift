@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 import Kingfisher
 
@@ -13,6 +14,9 @@ struct ChannelProfileHeader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsAvatarViewer = false
+    @State private var hidesAvatarForTransition = false
+    @State private var avatarFrame = CGRect.zero
+    @State private var avatarThumbnail: UIImage?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,17 +63,39 @@ struct ChannelProfileHeader: View {
 
     private var avatar: some View {
         Button {
-            showsAvatarViewer = true
+            setAvatarViewerPresented(true)
         } label: {
             avatarImage
+                .opacity(hidesAvatarForTransition ? 0 : 1)
         }
         .buttonStyle(ResponsiveButtonStyle())
         .disabled(channel.thumbnailURL == nil)
         .accessibilityLabel("View channel photo")
         .accessibilityHint("Opens the channel photo full screen")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            avatarFrame = frame
+        }
         .fullScreenCover(isPresented: $showsAvatarViewer) {
-            ChannelAvatarViewer(channel: channel)
-                .presentationBackground(.clear)
+            ChannelAvatarViewer(
+                channelName: channel.name,
+                photoURL: channel.thumbnailURL.map { ChannelAvatarService.highResolutionURL($0) },
+                thumbnail: avatarThumbnail,
+                sourceFrame: avatarFrame,
+                sourceHidden: $hidesAvatarForTransition
+            ) {
+                setAvatarViewerPresented(false)
+            }
+            .presentationBackground(.clear)
+            .interactiveDismissDisabled()
+        }
+    }
+
+    private func setAvatarViewerPresented(_ presented: Bool) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            hidesAvatarForTransition = presented && !reduceMotion
+            showsAvatarViewer = presented
         }
     }
 
@@ -86,6 +112,7 @@ struct ChannelProfileHeader: View {
                 )) {
                     Color.clear
                 }
+                .onSuccess { avatarThumbnail = $0.image }
                 .resizable()
                 .scaledToFill()
                 .frame(
