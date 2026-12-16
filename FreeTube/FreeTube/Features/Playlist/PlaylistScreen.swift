@@ -53,17 +53,20 @@ struct PlaylistScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let details = model.details {
                     if !isSearching {
-                        VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 0) {
                             artworkHeader(details)
-                            PlaylistMetadataBlock(details: details, isExpanded: $isDetailsExpanded)
+                            VStack(alignment: .leading, spacing: 16) {
+                                PlaylistMetadataBlock(details: details, isExpanded: $isDetailsExpanded)
+                                    .padding(.top, -44)
+                                actionToolbar(details)
+                            }
+                            .padding(.bottom, 14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.top, PlayerLayoutMetrics.safeAreaInsets.top)
-                        .padding(.bottom, 16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     videosList(details)
-                        .padding(.top, isSearching ? 16 : 8)
+                        .padding(.top, isSearching ? 16 : 4)
                         .padding(.bottom, 16)
                 } else if model.isLoading {
                     playlistPlaceholder
@@ -90,6 +93,7 @@ struct PlaylistScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search playlist")
         .toolbarBackground(isSearching || showsNavigationTitle ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(isSearching || showsNavigationTitle ? nil : .dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let details = model.details {
@@ -125,32 +129,28 @@ struct PlaylistScreen: View {
         VStack(alignment: .leading, spacing: 16) {
             Rectangle()
                 .fill(MediaStyle.placeholderFill)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .overlay(alignment: .bottom) {
-                    HStack(spacing: 10) {
-                        ForEach([CGFloat(76), 72, 98], id: \.self) { width in
-                            Capsule()
-                                .fill(.quaternary)
-                                .frame(maxWidth: width)
-                                .frame(height: 36)
-                        }
-                        Spacer(minLength: 0)
-                        Circle()
-                            .fill(.quaternary)
-                            .frame(width: 36, height: 36)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                }
+                .aspectRatio(1.62, contentMode: .fit)
 
             VStack(alignment: .leading, spacing: 10) {
                 RoundedRectangle(cornerRadius: 4)
                     .fill(.quaternary)
                     .frame(maxWidth: 240)
                     .frame(height: 20)
-                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 150, height: 11)
-                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 110, height: 10)
-                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 135, height: 10)
+                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 190, height: 11)
+                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(maxWidth: 300).frame(height: 10)
+            }
+            .padding(.horizontal, 16)
+
+            HStack(spacing: 8) {
+                ForEach([CGFloat(100), 96], id: \.self) { width in
+                    Capsule()
+                        .fill(.quaternary)
+                        .frame(width: width, height: 34)
+                }
+                Spacer(minLength: 8)
+                Circle()
+                    .fill(.quaternary)
+                    .frame(width: 34, height: 34)
             }
             .padding(.horizontal, 16)
 
@@ -179,7 +179,6 @@ struct PlaylistScreen: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
-        .padding(.top, PlayerLayoutMetrics.safeAreaInsets.top)
         .modifier(SkeletonPulse())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading playlist")
@@ -188,38 +187,62 @@ struct PlaylistScreen: View {
 
     // MARK: - Artwork
 
-    /// The same width-constrained artwork treatment used by on-device playlists.
     @ViewBuilder
     private func artworkHeader(_ details: PlaylistDetails) -> some View {
-        let url = details.playlist.thumbnailURL ?? details.videos.first?.thumbnailURL
-        PlaylistArtworkHeader(thumbnailURL: url) {
-            actionToolbar(details)
-        }
+        PlaylistArtworkHeader(
+            thumbnailURL: details.playlist.thumbnailURL ?? details.videos.first?.thumbnailURL
+        )
     }
 
-    // MARK: - Glass toolbar
+    // MARK: - Actions
 
-    @ViewBuilder
     private func actionToolbar(_ details: PlaylistDetails) -> some View {
-        HStack(spacing: 10) {
-            PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill") {
+        let playable = details.videos.contains { !blocklist.blocks($0) }
+        return HStack(spacing: 8) {
+            PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
                 if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
                     player.loadPlaylist(details, startAt: first)
                 }
             }
+            .disabled(!playable)
             PlaylistHeaderActionButton(title: "Shuffle", systemImage: "shuffle") {
                 if let first = details.videos.filter({ !blocklist.blocks($0) }).randomElement() {
                     player.loadPlaylist(details, startAt: first, shuffled: true)
                 }
             }
-            PlaylistHeaderActionButton(title: downloadActionTitle(for: details.playlist.id), systemImage: "arrow.down.circle.fill") {
-                playlistDownloads.start(details, quality: UserPreferences().defaultDownloadQuality)
-            }
-            .disabled(isPlaylistDownloadActive(details.playlist.id)
-                || (details.videos.isEmpty && details.continuationToken == nil))
-            Spacer(minLength: 0)
+            .disabled(!playable)
+            Spacer(minLength: 8)
+            downloadButton(details)
         }
         .padding(.horizontal)
+    }
+
+    private func downloadButton(_ details: PlaylistDetails) -> some View {
+        let job = playlistDownloads.manifest(for: details.playlist.id)
+        let isActive = job.map { [.queued, .preparing, .downloading].contains($0.status) } ?? false
+        let isComplete = job.map { $0.status == .finished && isFullyDownloaded($0) } ?? false
+
+        return PlaylistHeaderIconButton(
+            systemImage: isActive ? "stop.fill" : (isComplete ? "checkmark" : "arrow.down"),
+            accessibilityLabel: downloadActionTitle(for: details.playlist.id),
+            progress: isActive ? downloadProgress(job) : nil
+        ) {
+            if isActive {
+                playlistDownloads.cancel(details.playlist.id)
+            } else if job?.status == .paused {
+                playlistDownloads.resume(details.playlist.id)
+            } else {
+                playlistDownloads.start(details, quality: UserPreferences().defaultDownloadQuality)
+            }
+        }
+        .disabled(isComplete || (job == nil && details.videos.isEmpty && details.continuationToken == nil))
+    }
+
+    private func downloadProgress(_ job: PlaylistDownloadManifest?) -> Double? {
+        guard let job, !job.videos.isEmpty else { return nil }
+        let available = Set(downloads.entries.map(\.videoID))
+        let completed = job.videos.filter { available.contains($0.id) }.count
+        return Double(completed) / Double(job.videos.count)
     }
 
     @ViewBuilder
@@ -358,16 +381,10 @@ struct PlaylistScreen: View {
     private func downloadActionTitle(for playlistID: String) -> String {
         guard let job = playlistDownloads.manifest(for: playlistID) else { return "Download" }
         switch job.status {
-        case .queued, .preparing, .downloading: return "Downloading"
-        case .paused: return "Resume"
-        case .finished: return isFullyDownloaded(job) ? "Downloaded" : "Retry"
+        case .queued, .preparing, .downloading: return "Cancel download"
+        case .paused: return "Resume download"
+        case .finished: return isFullyDownloaded(job) ? "Downloaded" : "Retry download"
         }
-    }
-
-    private func isPlaylistDownloadActive(_ playlistID: String) -> Bool {
-        guard let job = playlistDownloads.manifest(for: playlistID) else { return false }
-        if [.queued, .preparing, .downloading].contains(job.status) { return true }
-        return job.status == .finished && isFullyDownloaded(job)
     }
 
     private func isFullyDownloaded(_ job: PlaylistDownloadManifest) -> Bool {

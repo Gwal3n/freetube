@@ -8,9 +8,9 @@ struct PlaylistMetadataBlock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(details.playlist.title)
-                .appFont(.title3, weight: .semibold)
+                .appFont(.title3, weight: .bold)
                 .lineLimit(3)
                 .background {
                     GeometryReader { geometry in
@@ -21,101 +21,64 @@ struct PlaylistMetadataBlock: View {
                     }
                 }
 
-            if let channelName = details.playlist.channelName, !channelName.isEmpty {
-                Text(channelName)
-                    .appFont(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text(byline)
+                .appFont(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
 
-            VStack(alignment: .leading, spacing: 6) {
-                videoCountText
-                    .appFont(.caption)
+            if let description = details.playlist.descriptionText, !description.isEmpty {
+                Text(description)
+                    .appFont(.footnote)
                     .foregroundStyle(.secondary)
-                statRow(label: "Views", value: viewsLabel)
-                descriptionRow(details.playlist.descriptionText)
-            }
+                    .lineLimit(isExpanded ? nil : 2)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            if shouldShowMoreButton {
-                Button {
-                    withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
-                        isExpanded.toggle()
+                if showsDescriptionToggle(description) {
+                    Button {
+                        withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+                            isExpanded.toggle()
+                        }
+                    } label: {
+                        Text(isExpanded ? "Less" : "More")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .frame(minHeight: MediaStyle.actionSize)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(isExpanded ? "Less" : "More details")
-                        DisclosureChevron(isExpanded: isExpanded, font: .caption2.weight(.bold))
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(Color.primary.opacity(0.18), lineWidth: 0.5))
-                    .frame(minHeight: MediaStyle.actionSize)
-                    .contentShape(Rectangle())
+                    .buttonStyle(ResponsiveButtonStyle())
+                    .padding(.top, -10)
                 }
-                .buttonStyle(ResponsiveButtonStyle())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal)
     }
 
-    private var videoCountText: Text {
+    private var byline: String {
+        [details.playlist.channelName, videoCountText, viewsText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    private var videoCountText: String? {
         if let total = details.playlist.videoCount {
-            return total == 1 ? Text("1 video") : Text("\(total) videos")
+            return String(localized: "\(total) videos")
         }
         let loaded = details.videos.count
-        if details.continuationToken != nil { return Text("\(loaded)+ videos") }
-        return loaded == 1 ? Text("1 video") : Text("\(loaded) videos")
+        guard loaded > 0 else { return nil }
+        return String(localized: "\(loaded) videos")
     }
 
-    private var viewsLabel: String? {
-        guard let views = details.playlist.viewCount else { return nil }
-        return abbreviated(views)
+    private var viewsText: String? {
+        guard let views = details.playlist.viewCount, views > 0 else { return nil }
+        return String(localized: "\(abbreviated(views)) views")
     }
 
-    private var shouldShowMoreButton: Bool {
-        guard let description = details.playlist.descriptionText else { return false }
-        return description.count > 100
-    }
-
-    @ViewBuilder
-    private func descriptionRow(_ text: String?) -> some View {
-        if let text, !text.isEmpty {
-            HStack(alignment: .top, spacing: 8) {
-                metadataLabel("Description")
-                Text(text)
-                    .appFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(isExpanded ? nil : 2)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func statRow(label: String, value: String?) -> some View {
-        if let value, !value.isEmpty {
-            HStack(alignment: .top, spacing: 8) {
-                metadataLabel(label)
-                Text(value)
-                    .appFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func metadataLabel(_ text: String) -> some View {
-        Text(text)
-            .appFont(.caption, weight: .medium)
-            .foregroundStyle(.tertiary)
-            .frame(width: 84, alignment: .leading)
+    private func showsDescriptionToggle(_ description: String) -> Bool {
+        isExpanded || description.count > 110
     }
 
     private func abbreviated(_ value: Int) -> String {

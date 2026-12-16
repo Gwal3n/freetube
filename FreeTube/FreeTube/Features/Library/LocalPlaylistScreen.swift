@@ -98,6 +98,7 @@ struct LocalPlaylistScreen: View {
     private var livePlaylist: some View {
         styledPlaylist
         .toolbarBackground(showsNavigationTitle ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(showsNavigationTitle || !searchText.isEmpty ? nil : .dark, for: .navigationBar)
         .overlay {
             emptyStateOverlay
         }
@@ -350,18 +351,19 @@ struct LocalPlaylistScreen: View {
     }
 
     private func playlistHeader(_ local: LocalPlaylistDetails) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             PlaylistArtworkHeader(
                 thumbnailURL: local.playlist.thumbnailURL,
                 imageData: local.playlist.customArtworkData
-            ) {
+            )
+            VStack(alignment: .leading, spacing: 16) {
+                PlaylistMetadataBlock(details: local.playbackDetails, isExpanded: $isDetailsExpanded)
+                    .padding(.top, -44)
                 localActionToolbar(local)
+                metadataRefreshStatus(for: local.playlist)
             }
-            PlaylistMetadataBlock(details: local.playbackDetails, isExpanded: $isDetailsExpanded)
-            metadataRefreshStatus(for: local.playlist)
+            .padding(.bottom, 14)
         }
-        .padding(.top, PlayerLayoutMetrics.safeAreaInsets.top)
-        .padding(.bottom, 16)
     }
 
     @ViewBuilder
@@ -384,19 +386,20 @@ struct LocalPlaylistScreen: View {
     }
 
     private func localActionToolbar(_ local: LocalPlaylistDetails) -> some View {
-        HStack(spacing: 10) {
-            PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill") {
+        let playable = local.videos.contains { !blocklist.blocks($0) } && editingMode == nil
+        return HStack(spacing: 8) {
+            PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
                 let playback = playbackDetails(for: local)
                 guard let first = playback.videos.first(where: { !blocklist.blocks($0) }) else { return }
                 player.loadPlaylist(playback, startAt: first, origin: .local)
             }
-            .disabled(!local.videos.contains(where: { !blocklist.blocks($0) }) || editingMode != nil)
+            .disabled(!playable)
             PlaylistHeaderActionButton(title: "Shuffle", systemImage: "shuffle") {
                 guard let random = local.videos.filter({ !blocklist.blocks($0) }).randomElement() else { return }
                 player.loadPlaylist(playbackDetails(for: local), startAt: random, shuffled: true, origin: .local)
             }
-            .disabled(!local.videos.contains(where: { !blocklist.blocks($0) }) || editingMode != nil)
-            Spacer(minLength: 0)
+            .disabled(!playable)
+            Spacer(minLength: 8)
         }
         .padding(.horizontal)
     }
