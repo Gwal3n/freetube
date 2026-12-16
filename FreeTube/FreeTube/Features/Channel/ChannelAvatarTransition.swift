@@ -5,6 +5,7 @@ struct ChannelAvatarTransition {
     let sourceFrame: CGRect
     let viewerFrame: CGRect
 
+    /// Finger travel of a deliberate swipe: the backdrop is fully clear when it is reached.
     static let dismissDistance: CGFloat = 280
 
     var photoDiameter: CGFloat {
@@ -29,42 +30,38 @@ struct ChannelAvatarTransition {
         !sourceFrame.isEmpty && sourceFrame.intersects(viewerFrame)
     }
 
-    static func dismissProgress(for translation: CGSize) -> CGFloat {
-        min(1, hypot(translation.width, translation.height) / dismissDistance)
-    }
-
+    /// Damped drag state for the photo and the backdrop behind it.
     struct DismissalDrag {
+        /// Travel the photo follows exactly, before resistance begins.
+        static let followDistance: CGFloat = 90
+        /// Extra travel the barrier keeps yielding, gradually.
+        static let barrierGive: CGFloat = 45
+        static let barrierWidth: CGFloat = 120
         static let minimumPhotoScale: CGFloat = 0.3
-        static let softLimit: CGFloat = 100
-        static let softness: CGFloat = 15
+        /// Reaches 65% scale at half a swipe and keeps easing toward the floor after that.
+        static let shrinkWidth: CGFloat = 202
 
-        let progress: CGFloat
         let translation: CGSize
+        let progress: CGFloat
+        let photoScale: CGFloat
 
         init(translation: CGSize) {
             let distance = hypot(translation.width, translation.height)
-            progress = min(1, distance / ChannelAvatarTransition.dismissDistance)
-            let travel = Self.softCap(
-                distance / (1 + progress * 0.6),
-                at: Self.softLimit,
-                softness: Self.softness
-            )
+            let travel = Self.travel(for: distance)
             let ratio = distance > 0 ? travel / distance : 0
             self.translation = CGSize(
                 width: translation.width * ratio,
                 height: translation.height * ratio
             )
+            progress = min(1, distance / ChannelAvatarTransition.dismissDistance)
+            photoScale = Self.minimumPhotoScale
+                + (1 - Self.minimumPhotoScale) * exp(-distance / Self.shrinkWidth)
         }
 
-        var photoScale: CGFloat {
-            1 - (1 - Self.minimumPhotoScale) * progress
-        }
-
-        /// Smooth minimum keeps small drags linear and bends travel toward the limit.
-        private static func softCap(_ value: CGFloat, at limit: CGFloat, softness: CGFloat) -> CGFloat {
-            let scale = Double(softness)
-            let sum = exp(-Double(value) / scale) + exp(-Double(limit) / scale)
-            return CGFloat(-scale * log(sum))
+        /// 1:1 to `followDistance`, then a rubber band that keeps giving a little more.
+        private static func travel(for distance: CGFloat) -> CGFloat {
+            guard distance > followDistance else { return distance }
+            return followDistance + barrierGive * tanh((distance - followDistance) / barrierWidth)
         }
     }
 
