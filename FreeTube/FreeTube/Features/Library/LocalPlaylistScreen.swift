@@ -355,15 +355,21 @@ struct LocalPlaylistScreen: View {
     private func playlistHeader(_ local: LocalPlaylistDetails) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             PlaylistArtworkHeader(
-                thumbnailURL: local.playlist.thumbnailURL,
+                details: local.playbackDetails,
                 imageData: local.playlist.customArtworkData
             )
             VStack(alignment: .leading, spacing: 14) {
-                PlaylistMetadataBlock(details: local.playbackDetails, isExpanded: $isDetailsExpanded)
+                if let description = local.playbackDetails.playlist.descriptionText,
+                   !description.isEmpty {
+                    PlaylistDescriptionBlock(
+                        descriptionText: description,
+                        isExpanded: $isDetailsExpanded
+                    )
+                }
                 localActionToolbar(local)
                 metadataRefreshStatus(for: local.playlist)
             }
-            .padding(.top, 14)
+            .padding(.top, 12)
             .padding(.bottom, 14)
         }
     }

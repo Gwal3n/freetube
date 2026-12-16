@@ -56,10 +56,15 @@ struct PlaylistScreen: View {
                         VStack(alignment: .leading, spacing: 0) {
                             artworkHeader(details)
                             VStack(alignment: .leading, spacing: 14) {
-                                PlaylistMetadataBlock(details: details, isExpanded: $isDetailsExpanded)
+                                if let description = details.playlist.descriptionText, !description.isEmpty {
+                                    PlaylistDescriptionBlock(
+                                        descriptionText: description,
+                                        isExpanded: $isDetailsExpanded
+                                    )
+                                }
                                 actionToolbar(details)
                             }
-                            .padding(.top, 14)
+                            .padding(.top, 12)
                             .padding(.bottom, 14)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -130,17 +135,21 @@ struct PlaylistScreen: View {
         VStack(alignment: .leading, spacing: 16) {
             Rectangle()
                 .fill(MediaStyle.placeholderFill)
-                .frame(height: ChannelProfileMetrics.bannerHeight)
-
-            VStack(alignment: .leading, spacing: 10) {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(.quaternary)
-                    .frame(maxWidth: 240)
-                    .frame(height: 20)
-                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 190, height: 11)
-                RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(maxWidth: 300).frame(height: 10)
-            }
-            .padding(.horizontal, 16)
+                .aspectRatio(PlaylistArtworkHeader.aspectRatio, contentMode: .fit)
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(.quaternary)
+                            .frame(maxWidth: 240)
+                            .frame(height: 20)
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(.quaternary)
+                            .frame(width: 190, height: 11)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
             HStack(spacing: 8) {
                 ForEach([CGFloat(100), 96], id: \.self) { width in
@@ -190,9 +199,7 @@ struct PlaylistScreen: View {
 
     @ViewBuilder
     private func artworkHeader(_ details: PlaylistDetails) -> some View {
-        PlaylistArtworkHeader(
-            thumbnailURL: details.playlist.thumbnailURL ?? details.videos.first?.thumbnailURL
-        )
+        PlaylistArtworkHeader(details: details)
     }
 
     // MARK: - Actions
