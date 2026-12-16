@@ -55,18 +55,18 @@ struct PlaylistScreen: View {
                     if !isSearching {
                         VStack(alignment: .leading, spacing: 0) {
                             artworkHeader(details)
-                            VStack(alignment: .leading, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 14) {
                                 PlaylistMetadataBlock(details: details, isExpanded: $isDetailsExpanded)
-                                    .padding(.top, -44)
                                 actionToolbar(details)
                             }
+                            .padding(.top, 14)
                             .padding(.bottom, 14)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
 
                     videosList(details)
-                        .padding(.top, isSearching ? 16 : 4)
+                        .padding(.top, isSearching ? 16 : 0)
                         .padding(.bottom, 16)
                 } else if model.isLoading {
                     playlistPlaceholder
@@ -92,6 +92,7 @@ struct PlaylistScreen: View {
         .navigationTitle(isSearching || showsNavigationTitle ? (model.details?.playlist.title ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search playlist")
+        .minimizedSearchField()
         .toolbarBackground(isSearching || showsNavigationTitle ? .visible : .hidden, for: .navigationBar)
         .toolbarColorScheme(isSearching || showsNavigationTitle ? nil : .dark, for: .navigationBar)
         .toolbar {
@@ -129,7 +130,7 @@ struct PlaylistScreen: View {
         VStack(alignment: .leading, spacing: 16) {
             Rectangle()
                 .fill(MediaStyle.placeholderFill)
-                .aspectRatio(1.62, contentMode: .fit)
+                .frame(height: ChannelProfileMetrics.bannerHeight)
 
             VStack(alignment: .leading, spacing: 10) {
                 RoundedRectangle(cornerRadius: 4)
@@ -198,7 +199,7 @@ struct PlaylistScreen: View {
 
     private func actionToolbar(_ details: PlaylistDetails) -> some View {
         let playable = details.videos.contains { !blocklist.blocks($0) }
-        return HStack(spacing: 8) {
+        return HStack(spacing: 18) {
             PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
                 if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
                     player.loadPlaylist(details, startAt: first)

@@ -90,6 +90,7 @@ struct LocalPlaylistScreen: View {
         .navigationTitle(showsNavigationTitle ? (details?.playlist.title ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search videos")
+        .minimizedSearchField()
         .onChange(of: searchText) { _, newValue in
             if !newValue.isEmpty && editingMode != nil { finishEditing() }
         }
@@ -266,6 +267,7 @@ struct LocalPlaylistScreen: View {
                     showingAddVideo = true
                 } label: {
                     Image(systemName: "plus")
+                        .foregroundStyle(showsNavigationTitle || !searchText.isEmpty ? Color.primary : Color.white)
                 }
                 .accessibilityLabel("Add Video")
             }
@@ -356,12 +358,12 @@ struct LocalPlaylistScreen: View {
                 thumbnailURL: local.playlist.thumbnailURL,
                 imageData: local.playlist.customArtworkData
             )
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 PlaylistMetadataBlock(details: local.playbackDetails, isExpanded: $isDetailsExpanded)
-                    .padding(.top, -44)
                 localActionToolbar(local)
                 metadataRefreshStatus(for: local.playlist)
             }
+            .padding(.top, 14)
             .padding(.bottom, 14)
         }
     }
@@ -387,7 +389,7 @@ struct LocalPlaylistScreen: View {
 
     private func localActionToolbar(_ local: LocalPlaylistDetails) -> some View {
         let playable = local.videos.contains { !blocklist.blocks($0) } && editingMode == nil
-        return HStack(spacing: 8) {
+        return HStack(spacing: 18) {
             PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
                 let playback = playbackDetails(for: local)
                 guard let first = playback.videos.first(where: { !blocklist.blocks($0) }) else { return }

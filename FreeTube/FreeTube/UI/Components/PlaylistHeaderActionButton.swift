@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Playlist header action chrome, shared by public and on-device playlists.
+/// Playlist header action chrome, matching the channel header's subscribe capsule pair.
 @available(iOS 17.0, *)
 struct PlaylistHeaderActionButton: View {
     enum Style {
@@ -20,18 +20,19 @@ struct PlaylistHeaderActionButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
-                    .font(.caption.weight(.bold))
+                    .font(.footnote.weight(.semibold))
                 Text(title)
                     .font(.subheadline.weight(.semibold))
             }
             .foregroundStyle(foreground)
-            .padding(.horizontal, 16)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, style == .primary ? 18 : 14)
             .frame(height: 34)
             .background(background, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(ResponsiveButtonStyle())
-        .opacity(isEnabled ? 1 : 0.45)
+        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(Text(title))
     }
 
