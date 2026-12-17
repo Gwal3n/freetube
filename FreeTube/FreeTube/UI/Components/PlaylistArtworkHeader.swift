@@ -17,17 +17,20 @@ struct PlaylistArtworkHeader: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let topExtension = max(0, geometry.frame(in: .global).minY)
-            let height = geometry.size.height + topExtension
+        Color.clear
+            .aspectRatio(Self.aspectRatio, contentMode: .fit)
+            .overlay {
+                GeometryReader { geometry in
+                    let topExtension = max(0, geometry.frame(in: .global).minY)
+                    let height = geometry.size.height + topExtension
 
-            artwork
-                .frame(width: geometry.size.width, height: height, alignment: .top)
-                .overlay(alignment: .bottomLeading) { identity }
-                .clipped()
-                .offset(y: -topExtension)
-        }
-        .aspectRatio(Self.aspectRatio, contentMode: .fit)
+                    artwork
+                        .frame(width: geometry.size.width, height: height, alignment: .top)
+                        .overlay(alignment: .bottomLeading) { identity }
+                        .clipped()
+                        .offset(y: -topExtension)
+                }
+            }
     }
 
     @ViewBuilder
