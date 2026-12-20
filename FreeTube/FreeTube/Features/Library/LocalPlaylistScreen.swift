@@ -261,20 +261,8 @@ struct LocalPlaylistScreen: View {
             }
             .disabled(selectedVideoIDs.isEmpty)
             Button("Done") { finishEditing() }
-        } else {
-            if details?.playlist.isSavedFromYouTube == false {
-                Button {
-                    showingAddVideo = true
-                } label: {
-                    Image(systemName: "plus")
-                        .foregroundStyle(showsNavigationTitle || !searchText.isEmpty ? Color.primary : Color.white)
-                }
-                .accessibilityLabel("Add Video")
-            }
-            if let details {
-                playlistFilterMenu
-                localMoreMenu(details)
-            }
+        } else if let details {
+            localMoreMenu(details)
         }
     }
 
@@ -355,10 +343,11 @@ struct LocalPlaylistScreen: View {
     private func playlistHeader(_ local: LocalPlaylistDetails) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             PlaylistArtworkHeader(
-                details: local.playbackDetails,
+                thumbnailURL: local.playlist.thumbnailURL,
                 imageData: local.playlist.customArtworkData
             )
             VStack(alignment: .leading, spacing: 14) {
+                PlaylistIdentityBlock(details: local.playbackDetails)
                 if let description = local.playbackDetails.playlist.descriptionText,
                    !description.isEmpty {
                     PlaylistDescriptionBlock(
@@ -369,7 +358,7 @@ struct LocalPlaylistScreen: View {
                 localActionToolbar(local)
                 metadataRefreshStatus(for: local.playlist)
             }
-            .padding(.top, 12)
+            .padding(.top, 14)
             .padding(.bottom, 14)
         }
     }
@@ -414,6 +403,15 @@ struct LocalPlaylistScreen: View {
 
     private func localMoreMenu(_ local: LocalPlaylistDetails) -> some View {
         Menu {
+            if local.playlist.isSavedFromYouTube == false {
+                Button {
+                    showingAddVideo = true
+                } label: {
+                    Label("Add Video", systemImage: "plus")
+                }
+            }
+            playlistFilterMenuContent
+            Divider()
             Button {
                 beginEditing()
             } label: {
@@ -490,7 +488,8 @@ struct LocalPlaylistScreen: View {
         .accessibilityLabel("More playlist actions")
     }
 
-    private var playlistFilterMenu: some View {
+    @ViewBuilder
+    private var playlistFilterMenuContent: some View {
         Menu {
             Menu {
                 Picker("Sort videos", selection: $videoSort) {
@@ -554,19 +553,11 @@ struct LocalPlaylistScreen: View {
             }
             .disabled(!videoFilters.isActive && videoSort == .custom)
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
-                .foregroundStyle(showsNavigationTitle || !searchText.isEmpty ? Color.primary : Color.white)
-                .frame(width: 44, height: 44)
-                .overlay(alignment: .topTrailing) {
-                    FilterMenuLabels.activeDot(
-                        isActive: videoFilters.isActive || videoSort != .custom,
-                        color: showsNavigationTitle || !searchText.isEmpty ? .primary : .white
-                    )
-                    .padding(8)
-                }
-                .contentShape(Rectangle())
+            FilterMenuLabels.category(
+                "Sort and Filter",
+                active: videoFilters.isActive || videoSort != .custom
+            )
         }
-        .accessibilityLabel("Filter playlist videos")
     }
 
     private func restore() async {
