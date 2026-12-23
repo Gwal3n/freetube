@@ -81,177 +81,233 @@ struct PlaylistScreen: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let details = model.details {
-                    if !hidesHeaderForSearch {
-                        VStack(alignment: .leading, spacing: 0) {
-                            artworkHeader(details)
-                            VStack(alignment: .leading, spacing: 14) {
-                                PlaylistIdentityBlock(details: details)
-                                if let description = details.playlist.descriptionText, !description.isEmpty {
-                                    PlaylistDescriptionBlock(
-                                        descriptionText: description,
-                                        isExpanded: $isDetailsExpanded
-                                    )
-                                }
-                                actionToolbar(details)
-                            }
-                            .padding(.top, 14)
-                            .padding(.bottom, 14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
+        searchablePage
+    }
 
-                    videosList(details)
-                        .padding(.top, hidesHeaderForSearch ? 16 : 0)
-                        .padding(.bottom, 16)
-                } else if model.isLoading {
-                    playlistPlaceholder
-                } else if model.errorState != nil {
-                    ContentUnavailableView {
-                        Label("Unable to Load Playlist", systemImage: "wifi.exclamationmark")
-                    } actions: {
-                        Button("Try Again") { Task { await model.load() } }
-                            .buttonStyle(.bordered)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .containerRelativeFrame(.vertical)
+    private var searchablePage: some View {
+        titledPage
+            .searchable(text: $searchText, prompt: "Search playlist")
+            .minimizedSearchField()
+            .toolbarBackground(usesSearchNavigationChrome ? .visible : .hidden, for: .navigationBar)
+            .toolbarColorScheme(usesSearchNavigationChrome ? nil : .dark, for: .navigationBar)
+    }
+
+    private var titledPage: some View {
+        observedPage
+            .onPreferenceChange(SearchFieldActivityKey.self) { searchFieldIsActive = $0 }
+            .onPreferenceChange(PlaylistTitlePositionKey.self) { titleBottom in
+                guard titleBottom.isFinite else { return }
+                showsNavigationTitle = model.details != nil && titleBottom <= 0
+            }
+            .onChange(of: hidesHeaderForSearch) { _, _ in
+                showsNavigationTitle = false
+            }
+            .navigationTitle(usesSearchNavigationChrome ? (model.details?.playlist.title ?? "") : "")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var observedPage: some View {
+        noticedPage
+            .task { await model.load() }
+            .task(id: "\(model.details?.playlist.id ?? ""):\(searchQuery)") {
+                await loadRemainingSearchPages()
+            }
+            .task(id: model.details?.playlist.id) {
+                await refreshSavedState()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .localPlaylistsDidChange)) { _ in
+                Task { await refreshSavedState() }
+            }
+            .task(id: watchHistoryTaskID) {
+                await refreshWatchHistory()
+            }
+            .errorToast(Bindable(model).errorState)
+    }
+
+    private var noticedPage: some View {
+        pageContent
+            .overlay(alignment: .bottom) {
+                if let savedNotice {
+                    TransientNoticePill(
+                        title: Text(savedNotice.title),
+                        systemImage: savedNotice.systemImage,
+                        onUndo: nil
+                    )
+                    .padding(.bottom, PlayerLayoutMetrics.bottomTabBarClearance + 12)
+                    .allowsHitTesting(false)
                 }
             }
+            .animation(reduceMotion ? nil : InterfaceMotion.notice, value: savedNotice)
+    }
+
+    private var pageContent: some View {
+        ScrollView {
+            scrollContent
         }
-        .background(SearchActivityReader())
+        .background(SearchFieldActivityReader())
         .ignoresSafeArea(.container, edges: usesImmersiveHeader ? .top : [])
         .background(MediaStyle.pageBackground)
         .coordinateSpace(name: "playlistScroll")
-        .onPreferenceChange(SearchActivityKey.self) { searchFieldIsActive = $0 }
-        .onPreferenceChange(PlaylistTitlePositionKey.self) { titleBottom in
-            guard titleBottom.isFinite else { return }
-            showsNavigationTitle = model.details != nil && titleBottom <= 0
-        }
-        .onChange(of: hidesHeaderForSearch) { _, _ in
-            // The header re-enters after search; let its fresh preference set the title again.
-            showsNavigationTitle = false
-        }
-        .navigationTitle(usesSearchNavigationChrome ? (model.details?.playlist.title ?? "") : "")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "Search playlist")
-        .minimizedSearchField()
-        .toolbarBackground(usesSearchNavigationChrome ? .visible : .hidden, for: .navigationBar)
-        .toolbarColorScheme(usesSearchNavigationChrome ? nil : .dark, for: .navigationBar)
-        .task { await model.load() }
-        .task(id: "\(model.details?.playlist.id ?? ""):\(searchQuery)") {
-            let query = searchQuery
-            guard !query.isEmpty, model.details != nil else { return }
-            do { try await Task.sleep(for: .milliseconds(400)) }
-            catch { return }
-            await model.loadRemainingPagesForSearch(for: query)
-        }
-        .task(id: model.details?.playlist.id) {
-            guard let id = model.details?.playlist.id else {
-                isSavedLocally = false
-                return
-            }
-            let saved = await localPlaylistService.isRemoteSaved(id: id)
-            guard !Task.isCancelled, model.details?.playlist.id == id else { return }
-            isSavedLocally = saved
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .localPlaylistsDidChange)) { _ in
-            guard let id = model.details?.playlist.id else { return }
-            Task {
-                let saved = await localPlaylistService.isRemoteSaved(id: id)
-                guard !Task.isCancelled, model.details?.playlist.id == id else { return }
-                isSavedLocally = saved
-            }
-        }
-        .task(id: "\(showHistoryProgressBars):\(incognitoEnabled):\(incognitoHideWatchProgress):" + (model.details?.videos.map(\.id).joined(separator: ",") ?? "")) {
-            let ids = model.details?.videos.map(\.id) ?? []
-            let summary = displaysWatchProgress
-                ? await PersistenceWriter.shared.watchHistorySummary(videoIDs: ids)
-                : WatchHistorySummary()
-            playbackProgress = summary.progress
-            watchStatuses = summary.statuses
-        }
-        .overlay(alignment: .bottom) {
-            if let savedNotice {
-                TransientNoticePill(
-                    title: Text(savedNotice.title),
-                    systemImage: savedNotice.systemImage,
-                    onUndo: nil
-                )
-                .padding(.bottom, PlayerLayoutMetrics.bottomTabBarClearance + 12)
-                .allowsHitTesting(false)
-            }
-        }
-        .animation(reduceMotion ? nil : InterfaceMotion.notice, value: savedNotice)
-        .errorToast(Bindable(model).errorState)
     }
 
-    /// Reserves the loaded artwork, action row, metadata, and first video rows. Only opacity
+    @ViewBuilder
+    private var scrollContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let details = model.details {
+                loadedDetails(details)
+            } else if model.isLoading {
+                playlistPlaceholder
+            } else if model.errorState != nil {
+                loadFailure
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func loadedDetails(_ details: PlaylistDetails) -> some View {
+        if !hidesHeaderForSearch {
+            header(details)
+        }
+        videosList(details)
+            .padding(.top, hidesHeaderForSearch ? 16 : 0)
+            .padding(.bottom, 16)
+    }
+
+    private func header(_ details: PlaylistDetails) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            artworkHeader(details)
+            VStack(alignment: .leading, spacing: 14) {
+                PlaylistIdentityBlock(details: details)
+                if let description = details.playlist.descriptionText, !description.isEmpty {
+                    PlaylistDescriptionBlock(
+                        descriptionText: description,
+                        isExpanded: $isDetailsExpanded
+                    )
+                }
+                actionToolbar(details)
+            }
+            .padding(.top, 14)
+            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var loadFailure: some View {
+        ContentUnavailableView {
+            Label("Unable to Load Playlist", systemImage: "wifi.exclamationmark")
+        } actions: {
+            Button("Try Again") { Task { await model.load() } }
+                .buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity)
+        .containerRelativeFrame(.vertical)
+    }
+
+    private var watchHistoryTaskID: String {
+        "\(showHistoryProgressBars):\(incognitoEnabled):\(incognitoHideWatchProgress):"
+            + (model.details?.videos.map(\.id).joined(separator: ",") ?? "")
+    }
+
+    private func loadRemainingSearchPages() async {
+        let query = searchQuery
+        guard !query.isEmpty, model.details != nil else { return }
+        do { try await Task.sleep(for: .milliseconds(400)) }
+        catch { return }
+        await model.loadRemainingPagesForSearch(for: query)
+    }
+
+    private func refreshSavedState() async {
+        guard let id = model.details?.playlist.id else {
+            isSavedLocally = false
+            return
+        }
+        let saved = await localPlaylistService.isRemoteSaved(id: id)
+        guard !Task.isCancelled, model.details?.playlist.id == id else { return }
+        isSavedLocally = saved
+    }
+
+    private func refreshWatchHistory() async {
+        let ids = model.details?.videos.map(\.id) ?? []
+        let summary = displaysWatchProgress
+            ? await PersistenceWriter.shared.watchHistorySummary(videoIDs: ids)
+            : WatchHistorySummary()
+        playbackProgress = summary.progress
+        watchStatuses = summary.statuses
+    }
+
     private var playlistPlaceholder: some View {
         VStack(alignment: .leading, spacing: 16) {
             Rectangle()
                 .fill(MediaStyle.placeholderFill)
                 .aspectRatio(PlaylistArtworkHeader.aspectRatio, contentMode: .fit)
-
-            VStack(alignment: .leading, spacing: 8) {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(.quaternary)
-                    .frame(maxWidth: 240)
-                    .frame(height: 20)
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(.quaternary)
-                    .frame(width: 190, height: 11)
-            }
-            .padding(.horizontal, 16)
-
-            HStack(spacing: 12) {
-                Capsule()
-                    .fill(.quaternary)
-                    .frame(width: 100, height: 34)
-                Circle()
-                    .fill(.quaternary)
-                    .frame(width: 34, height: 34)
-                Spacer(minLength: 8)
-                HStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        Circle()
-                            .fill(.quaternary)
-                            .frame(width: 34, height: 34)
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-
-            VStack(spacing: 16) {
-                ForEach(0..<3, id: \.self) { _ in
-                    HStack(spacing: MediaStyle.spacing) {
-                        RoundedRectangle(cornerRadius: MediaStyle.thumbnailRadius)
-                            .fill(.quaternary)
-                            .frame(
-                                width: compactThumbnailSize.width,
-                                height: compactThumbnailSize.height
-                            )
-                        VStack(alignment: .leading, spacing: 9) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(.quaternary)
-                                .frame(maxWidth: 170)
-                                .frame(height: 12)
-                            RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 90, height: 9)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Color.clear
-                            .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
+            placeholderIdentity
+            placeholderActions
+            placeholderRows
         }
         .modifier(SkeletonPulse())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading playlist")
         .allowsHitTesting(false)
+    }
+
+    private var placeholderIdentity: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(.quaternary)
+                .frame(maxWidth: 240)
+                .frame(height: 20)
+            RoundedRectangle(cornerRadius: 3)
+                .fill(.quaternary)
+                .frame(width: 190, height: 11)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var placeholderActions: some View {
+        HStack(spacing: 12) {
+            Capsule()
+                .fill(.quaternary)
+                .frame(width: 100, height: 34)
+            Circle()
+                .fill(.quaternary)
+                .frame(width: 34, height: 34)
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Circle()
+                        .fill(.quaternary)
+                        .frame(width: 34, height: 34)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var placeholderRows: some View {
+        VStack(spacing: 16) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: MediaStyle.spacing) {
+                    RoundedRectangle(cornerRadius: MediaStyle.thumbnailRadius)
+                        .fill(.quaternary)
+                        .frame(
+                            width: compactThumbnailSize.width,
+                            height: compactThumbnailSize.height
+                        )
+                    VStack(alignment: .leading, spacing: 9) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(.quaternary)
+                            .frame(maxWidth: 170)
+                            .frame(height: 12)
+                        RoundedRectangle(cornerRadius: 3).fill(.quaternary).frame(width: 90, height: 9)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Color.clear
+                        .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
     // MARK: - Artwork
@@ -268,30 +324,42 @@ struct PlaylistScreen: View {
     private func actionToolbar(_ details: PlaylistDetails) -> some View {
         let playable = details.videos.contains { !blocklist.blocks($0) }
         return HStack(spacing: 12) {
-            PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
-                if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
-                    player.loadPlaylist(details, startAt: first)
-                }
-            }
-            .disabled(!playable)
-            PlaylistHeaderIconButton(
-                systemImage: "shuffle",
-                accessibilityLabel: "Shuffle",
-                glyphHeight: 20
-            ) {
-                if let first = details.videos.filter({ !blocklist.blocks($0) }).randomElement() {
-                    player.loadPlaylist(details, startAt: first, shuffled: true)
-                }
-            }
-            .disabled(!playable)
+            playAllButton(details, playable: playable)
+            shuffleButton(details, playable: playable)
             Spacer(minLength: 8)
-            HStack(spacing: 4) {
-                saveButton(details)
-                shareButton(details)
-                downloadButton(details)
-            }
+            headerTray(details)
         }
         .padding(.horizontal)
+    }
+
+    private func playAllButton(_ details: PlaylistDetails, playable: Bool) -> some View {
+        PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
+            if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
+                player.loadPlaylist(details, startAt: first)
+            }
+        }
+        .disabled(!playable)
+    }
+
+    private func shuffleButton(_ details: PlaylistDetails, playable: Bool) -> some View {
+        PlaylistHeaderIconButton(
+            systemImage: "shuffle",
+            accessibilityLabel: "Shuffle",
+            glyphHeight: 20
+        ) {
+            if let first = details.videos.filter({ !blocklist.blocks($0) }).randomElement() {
+                player.loadPlaylist(details, startAt: first, shuffled: true)
+            }
+        }
+        .disabled(!playable)
+    }
+
+    private func headerTray(_ details: PlaylistDetails) -> some View {
+        HStack(spacing: 4) {
+            saveButton(details)
+            shareButton(details)
+            downloadButton(details)
+        }
     }
 
     private func saveButton(_ details: PlaylistDetails) -> some View {
@@ -568,24 +636,4 @@ struct PlaylistScreen: View {
         }
     }
 
-}
-
-/// Reads `isSearching` from inside the searchable modifier's content, where SwiftUI provides it.
-@available(iOS 17.0, *)
-private struct SearchActivityReader: View {
-    @Environment(\.isSearching) private var isSearching
-
-    var body: some View {
-        Color.clear
-            .preference(key: SearchActivityKey.self, value: isSearching)
-    }
-}
-
-@available(iOS 17.0, *)
-private struct SearchActivityKey: PreferenceKey {
-    static let defaultValue = false
-
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
-    }
 }

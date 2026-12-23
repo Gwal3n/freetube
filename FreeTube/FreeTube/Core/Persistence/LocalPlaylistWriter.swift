@@ -288,8 +288,6 @@ actor LocalPlaylistWriter {
         delete(playlistID: playlistID)
     }
 
-    /// Saves a public playlist as a lightweight reference in the Library. An existing saved
-    /// snapshot stays untouched so removing a reference never discards copied videos.
     @discardableResult
     func saveReference(
         sourcePlaylistID: String,

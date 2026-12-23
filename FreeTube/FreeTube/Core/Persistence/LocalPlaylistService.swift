@@ -96,7 +96,6 @@ nonisolated final class LocalPlaylistService: Sendable {
         )
     }
 
-    /// Saves every available page as a new editable local playlist, independent of its source.
     func saveIndependentCopy(of playlist: Playlist) async throws {
         let pages = try await fetchAllPages(for: playlist)
         _ = await writer.replace(
@@ -107,7 +106,6 @@ nonisolated final class LocalPlaylistService: Sendable {
         )
     }
 
-    /// Stores a lightweight library reference without downloading the playlist's videos.
     @discardableResult
     func saveReference(
         _ playlist: Playlist,

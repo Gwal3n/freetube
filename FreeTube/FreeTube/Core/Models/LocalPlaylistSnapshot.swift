@@ -15,7 +15,6 @@ nonisolated struct LocalPlaylistSnapshot: Identifiable, Hashable, Sendable {
     let metadataRefreshTotal: Int
     let metadataRefreshProcessed: Int
     let metadataRefreshFailures: Int
-    /// Saved from YouTube as a live reference rather than a copied video list.
     let isReferenceOnly: Bool
 
     var isSavedFromYouTube: Bool { sourcePlaylistID != nil }

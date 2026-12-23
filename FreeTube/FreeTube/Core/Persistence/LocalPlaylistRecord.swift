@@ -15,7 +15,6 @@ final class LocalPlaylistRecord {
     var metadataHydrationProcessed: Int = 0
     var metadataHydrationFailures: Int = 0
     var sortPosition: Int = 0
-    /// A saved reference to a public playlist keeps its listing metadata without copying videos.
     var isReferenceOnly: Bool = false
     var referenceVideoCount: Int?
     var referenceThumbnailURL: URL?

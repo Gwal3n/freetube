@@ -31,7 +31,6 @@ struct AppBackup: Codable, Sendable {
         let videos: [Video]
         /// Optional so older backups and playlist archives remain importable.
         var customArtworkData: Data? = nil
-        /// Optional reference-playlist listing data so saved public playlists survive restores.
         var isReferenceOnly: Bool? = nil
         var referenceVideoCount: Int? = nil
         var referenceThumbnailURL: URL? = nil
