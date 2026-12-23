@@ -391,7 +391,11 @@ struct LocalPlaylistScreen: View {
                 player.loadPlaylist(playback, startAt: first, origin: .local)
             }
             .disabled(!playable)
-            PlaylistHeaderActionButton(title: "Shuffle", systemImage: "shuffle") {
+            PlaylistHeaderIconButton(
+                systemImage: "shuffle",
+                accessibilityLabel: "Shuffle",
+                glyphHeight: 20
+            ) {
                 guard let random = local.videos.filter({ !blocklist.blocks($0) }).randomElement() else { return }
                 player.loadPlaylist(playbackDetails(for: local), startAt: random, shuffled: true, origin: .local)
             }

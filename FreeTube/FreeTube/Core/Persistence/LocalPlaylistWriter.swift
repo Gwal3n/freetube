@@ -21,7 +21,12 @@ actor LocalPlaylistWriter {
             $0[$1.playlistID] = $1
         }
         return records.map { record in
-            let itemCount = videoCount(playlistID: record.playlistID)
+            let itemCount = record.isReferenceOnly
+                ? (record.referenceVideoCount ?? 0)
+                : videoCount(playlistID: record.playlistID)
+            let thumbnailURL = record.isReferenceOnly
+                ? record.referenceThumbnailURL
+                : firstVideoRecord(playlistID: record.playlistID)?.thumbnailURL
             let refresh = refreshByPlaylist[record.playlistID]
             return LocalPlaylistSnapshot(
                 id: record.playlistID,
@@ -29,7 +34,7 @@ actor LocalPlaylistWriter {
                 descriptionText: record.descriptionText,
                 sourcePlaylistID: record.sourcePlaylistID,
                 videoCount: itemCount,
-                thumbnailURL: firstVideoRecord(playlistID: record.playlistID)?.thumbnailURL,
+                thumbnailURL: thumbnailURL,
                 customArtworkData: record.customArtworkData,
                 updatedAt: record.updatedAt,
                 metadataHydrationTotal: record.metadataHydrationTotal,
@@ -37,7 +42,8 @@ actor LocalPlaylistWriter {
                 metadataHydrationFailures: record.metadataHydrationFailures,
                 metadataRefreshTotal: refresh?.total ?? 0,
                 metadataRefreshProcessed: refresh?.nextIndex ?? 0,
-                metadataRefreshFailures: refresh?.failures ?? 0
+                metadataRefreshFailures: refresh?.failures ?? 0,
+                isReferenceOnly: record.isReferenceOnly
             )
         }
     }
@@ -78,14 +84,20 @@ actor LocalPlaylistWriter {
         guard let record = try? modelContext.fetch(descriptor).first else { return nil }
         let items = videoRecords(playlistID: playlistID)
         let refresh = refreshJob(playlistID: playlistID)
+        let itemCount = record.isReferenceOnly
+            ? (record.referenceVideoCount ?? 0)
+            : items.count
+        let thumbnailURL = record.isReferenceOnly
+            ? record.referenceThumbnailURL
+            : items.first?.thumbnailURL
         return LocalPlaylistDetails(
             playlist: LocalPlaylistSnapshot(
                 id: record.playlistID,
                 title: record.title,
                 descriptionText: record.descriptionText,
                 sourcePlaylistID: record.sourcePlaylistID,
-                videoCount: items.count,
-                thumbnailURL: items.first?.thumbnailURL,
+                videoCount: itemCount,
+                thumbnailURL: thumbnailURL,
                 customArtworkData: record.customArtworkData,
                 updatedAt: record.updatedAt,
                 metadataHydrationTotal: record.metadataHydrationTotal,
@@ -93,7 +105,8 @@ actor LocalPlaylistWriter {
                 metadataHydrationFailures: record.metadataHydrationFailures,
                 metadataRefreshTotal: refresh?.total ?? 0,
                 metadataRefreshProcessed: refresh?.nextIndex ?? 0,
-                metadataRefreshFailures: refresh?.failures ?? 0
+                metadataRefreshFailures: refresh?.failures ?? 0,
+                isReferenceOnly: record.isReferenceOnly
             ),
             videos: items.map(Self.video(from:))
         )
@@ -275,12 +288,52 @@ actor LocalPlaylistWriter {
         delete(playlistID: playlistID)
     }
 
+    /// Saves a public playlist as a lightweight reference in the Library. An existing saved
+    /// snapshot stays untouched so removing a reference never discards copied videos.
+    @discardableResult
+    func saveReference(
+        sourcePlaylistID: String,
+        title: String,
+        descriptionText: String?,
+        thumbnailURL: URL?,
+        videoCount: Int?
+    ) -> String? {
+        guard !sourcePlaylistID.isEmpty else { return nil }
+        if let existing = record(sourcePlaylistID: sourcePlaylistID) {
+            guard existing.isReferenceOnly else { return existing.playlistID }
+            existing.title = title
+            existing.descriptionText = descriptionText
+            existing.referenceThumbnailURL = thumbnailURL
+            if let videoCount { existing.referenceVideoCount = videoCount }
+            existing.updatedAt = .now
+            try? modelContext.save()
+            notify()
+            return existing.playlistID
+        }
+        let record = LocalPlaylistRecord(
+            title: title,
+            descriptionText: descriptionText,
+            sourcePlaylistID: sourcePlaylistID,
+            isReferenceOnly: true,
+            referenceVideoCount: videoCount,
+            referenceThumbnailURL: thumbnailURL
+        )
+        record.sortPosition = nextPlaylistPosition()
+        modelContext.insert(record)
+        try? modelContext.save()
+        notify()
+        return record.playlistID
+    }
+
     func replace(
         title: String,
         descriptionText: String? = nil,
         sourcePlaylistID: String?,
         videos: [Video],
-        requiresMetadataHydration: Bool = false
+        requiresMetadataHydration: Bool = false,
+        isReferenceOnly: Bool = false,
+        referenceVideoCount: Int? = nil,
+        referenceThumbnailURL: URL? = nil
     ) -> String {
         let playlistID = create(
             title: title,
@@ -289,17 +342,29 @@ actor LocalPlaylistWriter {
         )
         if let job = refreshJob(playlistID: playlistID) { modelContext.delete(job) }
         for item in videoRecords(playlistID: playlistID) { modelContext.delete(item) }
-        for (index, video) in videos.enumerated() {
-            modelContext.insert(LocalPlaylistVideoRecord(
-                playlistID: playlistID,
-                video: video,
-                position: index,
-                metadataState: requiresMetadataHydration ? 1 : 0
-            ))
+        let target = playlistID
+        let descriptor = FetchDescriptor<LocalPlaylistRecord>(
+            predicate: #Predicate { $0.playlistID == target }
+        )
+        if let record = try? modelContext.fetch(descriptor).first {
+            record.isReferenceOnly = isReferenceOnly
+            record.referenceVideoCount = isReferenceOnly ? referenceVideoCount : nil
+            record.referenceThumbnailURL = isReferenceOnly ? referenceThumbnailURL : nil
         }
+        if !isReferenceOnly {
+            for (index, video) in videos.enumerated() {
+                modelContext.insert(LocalPlaylistVideoRecord(
+                    playlistID: playlistID,
+                    video: video,
+                    position: index,
+                    metadataState: requiresMetadataHydration ? 1 : 0
+                ))
+            }
+        }
+        let hydrationTotal = !isReferenceOnly && requiresMetadataHydration ? videos.count : 0
         setHydrationProgress(
             playlistID: playlistID,
-            total: requiresMetadataHydration ? videos.count : 0,
+            total: hydrationTotal,
             processed: 0,
             failures: 0
         )

@@ -15,12 +15,19 @@ final class LocalPlaylistRecord {
     var metadataHydrationProcessed: Int = 0
     var metadataHydrationFailures: Int = 0
     var sortPosition: Int = 0
+    /// A saved reference to a public playlist keeps its listing metadata without copying videos.
+    var isReferenceOnly: Bool = false
+    var referenceVideoCount: Int?
+    var referenceThumbnailURL: URL?
 
     init(
         playlistID: String = UUID().uuidString,
         title: String,
         descriptionText: String? = nil,
-        sourcePlaylistID: String? = nil
+        sourcePlaylistID: String? = nil,
+        isReferenceOnly: Bool = false,
+        referenceVideoCount: Int? = nil,
+        referenceThumbnailURL: URL? = nil
     ) {
         self.playlistID = playlistID
         self.title = title
@@ -32,5 +39,8 @@ final class LocalPlaylistRecord {
         metadataHydrationProcessed = 0
         metadataHydrationFailures = 0
         sortPosition = 0
+        self.isReferenceOnly = isReferenceOnly
+        self.referenceVideoCount = referenceVideoCount
+        self.referenceThumbnailURL = referenceThumbnailURL
     }
 }

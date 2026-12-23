@@ -8,14 +8,41 @@ struct PlaylistScreen: View {
     @Environment(PlayerStateManager.self) private var player
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(AppErrorPresenter.self) private var errorPresenter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var compactThumbnailSize: CGSize {
         MediaStyle.compactVideoThumbnailSize(for: dynamicTypeSize)
     }
+    @State private var searchFieldIsActive = false
     @State private var isSavedLocally = false
-    @State private var isSavingLocally = false
+    @State private var isSavingReference = false
+    @State private var isCopyingPlaylist = false
+    @State private var savedNotice: SavedNotice?
+    @State private var savedNoticeGeneration = 0
     @State private var playlistDownloads = PlaylistDownloadCoordinator.shared
     @State private var downloads = DownloadsStore.shared
     private let localPlaylistService = LocalPlaylistService()
+
+    private enum SavedNotice: Equatable {
+        case saved
+        case removed
+        case copied
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .saved: "Playlist saved"
+            case .removed: "Playlist removed"
+            case .copied: "Copy saved to Playlists"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .saved, .copied: "checkmark"
+            case .removed: "bookmark.slash"
+            }
+        }
+    }
 
     /// True after the user taps "More" — expands the metadata block to show the full description
     /// and every available stat (view count + video count + creator). Collapsed by default so the
@@ -39,9 +66,14 @@ struct PlaylistScreen: View {
 
     private var isSearching: Bool { !searchQuery.isEmpty }
 
+    /// Keeps the header hidden and the search toolbar styled until the search field fully closes.
+    private var hidesHeaderForSearch: Bool { searchFieldIsActive || isSearching }
+
+    private var usesSearchNavigationChrome: Bool { hidesHeaderForSearch || showsNavigationTitle }
+
     /// The artwork, and the skeleton that stands in for it, run beneath the transparent bar.
     private var usesImmersiveHeader: Bool {
-        !isSearching && (model.details != nil || model.isLoading)
+        !hidesHeaderForSearch && (model.details != nil || model.isLoading)
     }
 
     private var displaysWatchProgress: Bool {
@@ -52,7 +84,7 @@ struct PlaylistScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let details = model.details {
-                    if !isSearching {
+                    if !hidesHeaderForSearch {
                         VStack(alignment: .leading, spacing: 0) {
                             artworkHeader(details)
                             VStack(alignment: .leading, spacing: 14) {
@@ -72,7 +104,7 @@ struct PlaylistScreen: View {
                     }
 
                     videosList(details)
-                        .padding(.top, isSearching ? 16 : 0)
+                        .padding(.top, hidesHeaderForSearch ? 16 : 0)
                         .padding(.bottom, 16)
                 } else if model.isLoading {
                     playlistPlaceholder
@@ -88,26 +120,25 @@ struct PlaylistScreen: View {
                 }
             }
         }
+        .background(SearchActivityReader())
         .ignoresSafeArea(.container, edges: usesImmersiveHeader ? .top : [])
         .background(MediaStyle.pageBackground)
         .coordinateSpace(name: "playlistScroll")
+        .onPreferenceChange(SearchActivityKey.self) { searchFieldIsActive = $0 }
         .onPreferenceChange(PlaylistTitlePositionKey.self) { titleBottom in
             guard titleBottom.isFinite else { return }
             showsNavigationTitle = model.details != nil && titleBottom <= 0
         }
-        .navigationTitle(isSearching || showsNavigationTitle ? (model.details?.playlist.title ?? "") : "")
+        .onChange(of: hidesHeaderForSearch) { _, _ in
+            // The header re-enters after search; let its fresh preference set the title again.
+            showsNavigationTitle = false
+        }
+        .navigationTitle(usesSearchNavigationChrome ? (model.details?.playlist.title ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "Search playlist")
         .minimizedSearchField()
-        .toolbarBackground(isSearching || showsNavigationTitle ? .visible : .hidden, for: .navigationBar)
-        .toolbarColorScheme(isSearching || showsNavigationTitle ? nil : .dark, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if let details = model.details {
-                    moreMenu(details)
-                }
-            }
-        }
+        .toolbarBackground(usesSearchNavigationChrome ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(usesSearchNavigationChrome ? nil : .dark, for: .navigationBar)
         .task { await model.load() }
         .task(id: "\(model.details?.playlist.id ?? ""):\(searchQuery)") {
             let query = searchQuery
@@ -117,8 +148,21 @@ struct PlaylistScreen: View {
             await model.loadRemainingPagesForSearch(for: query)
         }
         .task(id: model.details?.playlist.id) {
+            guard let id = model.details?.playlist.id else {
+                isSavedLocally = false
+                return
+            }
+            let saved = await localPlaylistService.isRemoteSaved(id: id)
+            guard !Task.isCancelled, model.details?.playlist.id == id else { return }
+            isSavedLocally = saved
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .localPlaylistsDidChange)) { _ in
             guard let id = model.details?.playlist.id else { return }
-            isSavedLocally = await localPlaylistService.isRemoteSaved(id: id)
+            Task {
+                let saved = await localPlaylistService.isRemoteSaved(id: id)
+                guard !Task.isCancelled, model.details?.playlist.id == id else { return }
+                isSavedLocally = saved
+            }
         }
         .task(id: "\(showHistoryProgressBars):\(incognitoEnabled):\(incognitoHideWatchProgress):" + (model.details?.videos.map(\.id).joined(separator: ",") ?? "")) {
             let ids = model.details?.videos.map(\.id) ?? []
@@ -128,6 +172,18 @@ struct PlaylistScreen: View {
             playbackProgress = summary.progress
             watchStatuses = summary.statuses
         }
+        .overlay(alignment: .bottom) {
+            if let savedNotice {
+                TransientNoticePill(
+                    title: Text(savedNotice.title),
+                    systemImage: savedNotice.systemImage,
+                    onUndo: nil
+                )
+                .padding(.bottom, PlayerLayoutMetrics.bottomTabBarClearance + 12)
+                .allowsHitTesting(false)
+            }
+        }
+        .animation(reduceMotion ? nil : InterfaceMotion.notice, value: savedNotice)
         .errorToast(Bindable(model).errorState)
     }
 
@@ -149,16 +205,21 @@ struct PlaylistScreen: View {
             }
             .padding(.horizontal, 16)
 
-            HStack(spacing: 8) {
-                ForEach([CGFloat(100), 96], id: \.self) { width in
-                    Capsule()
-                        .fill(.quaternary)
-                        .frame(width: width, height: 34)
-                }
-                Spacer(minLength: 8)
+            HStack(spacing: 12) {
+                Capsule()
+                    .fill(.quaternary)
+                    .frame(width: 100, height: 34)
                 Circle()
                     .fill(.quaternary)
                     .frame(width: 34, height: 34)
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        Circle()
+                            .fill(.quaternary)
+                            .frame(width: 34, height: 34)
+                    }
+                }
             }
             .padding(.horizontal, 16)
 
@@ -206,23 +267,99 @@ struct PlaylistScreen: View {
 
     private func actionToolbar(_ details: PlaylistDetails) -> some View {
         let playable = details.videos.contains { !blocklist.blocks($0) }
-        return HStack(spacing: 18) {
+        return HStack(spacing: 12) {
             PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
                 if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
                     player.loadPlaylist(details, startAt: first)
                 }
             }
             .disabled(!playable)
-            PlaylistHeaderActionButton(title: "Shuffle", systemImage: "shuffle") {
+            PlaylistHeaderIconButton(
+                systemImage: "shuffle",
+                accessibilityLabel: "Shuffle",
+                glyphHeight: 20
+            ) {
                 if let first = details.videos.filter({ !blocklist.blocks($0) }).randomElement() {
                     player.loadPlaylist(details, startAt: first, shuffled: true)
                 }
             }
             .disabled(!playable)
             Spacer(minLength: 8)
-            downloadButton(details)
+            HStack(spacing: 4) {
+                saveButton(details)
+                shareButton(details)
+                downloadButton(details)
+            }
         }
         .padding(.horizontal)
+    }
+
+    private func saveButton(_ details: PlaylistDetails) -> some View {
+        Menu {
+            if isSavedLocally {
+                Button {
+                    Task { await removeSavedFromPlaylists(details.playlist) }
+                } label: {
+                    Label("Remove from Playlists", systemImage: "bookmark.slash")
+                }
+            } else {
+                Button {
+                    Task { await saveToPlaylists(details) }
+                } label: {
+                    Label("Save to Playlists", systemImage: "bookmark")
+                }
+            }
+            Button {
+                Task { await savePlaylistCopy(details.playlist) }
+            } label: {
+                Label("Save a Copy", systemImage: "square.on.square")
+            }
+        } label: {
+            Group {
+                if isCopyingPlaylist {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    actionGlyph(isSavedLocally ? "bookmark.fill" : "bookmark", height: 20)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsiveButtonStyle())
+        .foregroundStyle(.primary)
+        .accessibilityLabel("Save")
+        .accessibilityValue(isCopyingPlaylist ? "Saving" : (isSavedLocally ? "Saved" : "Not saved"))
+    }
+
+    private func shareButton(_ details: PlaylistDetails) -> some View {
+        let url = details.playlist.youtubeURL
+        return Menu {
+            if let url {
+                ShareLink(item: url) {
+                    Label("Share playlist", systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    openURL(url)
+                } label: {
+                    Label("Open in browser", systemImage: "safari")
+                }
+                Button {
+                    UIPasteboard.general.string = url.absoluteString
+                } label: {
+                    Label("Copy URL", systemImage: "link")
+                }
+            }
+        } label: {
+            actionGlyph("square.and.arrow.up", height: 23, offsetY: -1)
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsiveButtonStyle())
+        .foregroundStyle(.primary)
+        .opacity(url == nil ? 0.4 : 1)
+        .disabled(url == nil)
+        .accessibilityLabel("Share")
     }
 
     private func downloadButton(_ details: PlaylistDetails) -> some View {
@@ -231,9 +368,10 @@ struct PlaylistScreen: View {
         let isComplete = job.map { $0.status == .finished && isFullyDownloaded($0) } ?? false
 
         return PlaylistHeaderIconButton(
-            systemImage: isActive ? "stop.fill" : (isComplete ? "checkmark" : "arrow.down"),
+            systemImage: isActive ? "stop.fill" : (isComplete ? "checkmark.circle.fill" : "arrow.down.circle"),
             accessibilityLabel: downloadActionTitle(for: details.playlist.id),
-            progress: isActive ? downloadProgress(job) : nil
+            progress: isActive ? downloadProgress(job) : nil,
+            glyphHeight: 21
         ) {
             if isActive {
                 playlistDownloads.cancel(details.playlist.id)
@@ -253,42 +391,14 @@ struct PlaylistScreen: View {
         return Double(completed) / Double(job.videos.count)
     }
 
-    @ViewBuilder
-    private func moreMenu(_ details: PlaylistDetails) -> some View {
-        Menu {
-            if let url = details.playlist.youtubeURL {
-                ShareLink(item: url) {
-                    Label("Share playlist", systemImage: "square.and.arrow.up")
-                }
-                Button {
-                    openURL(url)
-                } label: {
-                    Label("Open in browser", systemImage: "safari")
-                }
-                Button {
-                    UIPasteboard.general.string = url.absoluteString
-                } label: {
-                    Label("Copy URL", systemImage: "link")
-                }
-            }
-            Button {
-                Task { await toggleLocalSave(details.playlist) }
-            } label: {
-                if isSavingLocally {
-                    Label("Saving…", systemImage: "arrow.down.circle")
-                } else if isSavedLocally {
-                    Label("Remove saved playlist", systemImage: "bookmark.fill")
-                } else {
-                    Label("Save playlist", systemImage: "bookmark")
-                }
-            }
-            .disabled(isSavingLocally)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(isSearching || showsNavigationTitle ? Color.primary : Color.white)
-        }
-        .accessibilityLabel("More playlist actions")
+    /// Matches the player's save, share, and download glyph proportions in the header.
+    private func actionGlyph(_ systemName: String, height: CGFloat, offsetY: CGFloat = 0) -> some View {
+        Image(systemName: systemName)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.semibold)
+            .frame(height: height)
+            .offset(y: offsetY)
     }
 
     // MARK: - Videos
@@ -401,18 +511,81 @@ struct PlaylistScreen: View {
             && job.videos.allSatisfy { available.contains($0.id) }
     }
 
-    private func toggleLocalSave(_ playlist: Playlist) async {
-        if isSavedLocally {
-            await localPlaylistService.removeRemotePlaylist(id: playlist.id)
-            isSavedLocally = false
-        } else {
-            isSavingLocally = true
-            defer { isSavingLocally = false }
-            do {
-                try await localPlaylistService.saveRemotePlaylist(playlist)
-                isSavedLocally = true
-            } catch { return }
+    private func saveToPlaylists(_ details: PlaylistDetails) async {
+        guard !isSavingReference else { return }
+        isSavingReference = true
+        defer { isSavingReference = false }
+        let playlist = details.playlist
+        let thumbnailURL = playlist.thumbnailURL ?? details.videos.first?.thumbnailURL
+        let videoCount = playlist.videoCount ?? (details.videos.isEmpty ? nil : details.videos.count)
+        let saved = await localPlaylistService.saveReference(
+            playlist,
+            thumbnailURL: thumbnailURL,
+            videoCount: videoCount
+        )
+        guard saved else {
+            errorPresenter.present(ErrorState(message: "This playlist couldn't be saved."))
+            return
+        }
+        isSavedLocally = true
+        showSavedNotice(.saved)
+    }
+
+    private func removeSavedFromPlaylists(_ playlist: Playlist) async {
+        guard !isSavingReference else { return }
+        isSavingReference = true
+        defer { isSavingReference = false }
+        await localPlaylistService.removeRemotePlaylist(id: playlist.id)
+        isSavedLocally = false
+        showSavedNotice(.removed)
+    }
+
+    private func savePlaylistCopy(_ playlist: Playlist) async {
+        guard !isCopyingPlaylist else { return }
+        isCopyingPlaylist = true
+        defer { isCopyingPlaylist = false }
+        do {
+            try await localPlaylistService.saveIndependentCopy(of: playlist)
+            showSavedNotice(.copied)
+        } catch {
+            guard !(error is CancellationError) else { return }
+            errorPresenter.present(ErrorState(from: error))
         }
     }
 
+    private func showSavedNotice(_ notice: SavedNotice) {
+        savedNoticeGeneration &+= 1
+        let generation = savedNoticeGeneration
+        withAnimation(reduceMotion ? nil : InterfaceMotion.notice) {
+            savedNotice = notice
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard savedNoticeGeneration == generation else { return }
+            withAnimation(reduceMotion ? nil : InterfaceMotion.notice) {
+                savedNotice = nil
+            }
+        }
+    }
+
+}
+
+/// Reads `isSearching` from inside the searchable modifier's content, where SwiftUI provides it.
+@available(iOS 17.0, *)
+private struct SearchActivityReader: View {
+    @Environment(\.isSearching) private var isSearching
+
+    var body: some View {
+        Color.clear
+            .preference(key: SearchActivityKey.self, value: isSearching)
+    }
+}
+
+@available(iOS 17.0, *)
+private struct SearchActivityKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
 }

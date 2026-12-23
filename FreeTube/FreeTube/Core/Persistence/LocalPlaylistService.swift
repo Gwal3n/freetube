@@ -87,6 +87,46 @@ nonisolated final class LocalPlaylistService: Sendable {
 
     /// Saves every available page of a public YouTube playlist as a standalone local snapshot.
     func saveRemotePlaylist(_ playlist: Playlist) async throws {
+        let pages = try await fetchAllPages(for: playlist)
+        _ = await writer.replace(
+            title: pages.title,
+            descriptionText: pages.descriptionText,
+            sourcePlaylistID: playlist.id,
+            videos: pages.videos
+        )
+    }
+
+    /// Saves every available page as a new editable local playlist, independent of its source.
+    func saveIndependentCopy(of playlist: Playlist) async throws {
+        let pages = try await fetchAllPages(for: playlist)
+        _ = await writer.replace(
+            title: pages.title,
+            descriptionText: pages.descriptionText,
+            sourcePlaylistID: nil,
+            videos: pages.videos
+        )
+    }
+
+    /// Stores a lightweight library reference without downloading the playlist's videos.
+    @discardableResult
+    func saveReference(
+        _ playlist: Playlist,
+        thumbnailURL: URL?,
+        videoCount: Int?
+    ) async -> Bool {
+        let id = await writer.saveReference(
+            sourcePlaylistID: playlist.id,
+            title: playlist.title,
+            descriptionText: playlist.descriptionText,
+            thumbnailURL: thumbnailURL ?? playlist.thumbnailURL,
+            videoCount: videoCount ?? playlist.videoCount
+        )
+        return id != nil
+    }
+
+    private func fetchAllPages(for playlist: Playlist) async throws -> (
+        title: String, descriptionText: String?, videos: [Video]
+    ) {
         let details = try await remoteService.fetchPlaylist(id: playlist.id)
         var videos = details.videos
         var continuation = details.continuationToken
@@ -99,12 +139,7 @@ nonisolated final class LocalPlaylistService: Sendable {
             continuation = page.continuationToken
         }
         let title = details.playlist.title.isEmpty ? playlist.title : details.playlist.title
-        _ = await writer.replace(
-            title: title,
-            descriptionText: details.playlist.descriptionText,
-            sourcePlaylistID: playlist.id,
-            videos: videos
-        )
+        return (title, details.playlist.descriptionText, videos)
     }
 
     func restoreFromYouTube(sourcePlaylistID: String) async throws {

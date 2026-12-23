@@ -5,19 +5,34 @@ import SwiftUI
 struct PlaylistHeaderIconButton: View {
     let systemImage: String
     let accessibilityLabel: String
-    var progress: Double?
+    var progress: Double? = nil
+    var glyphHeight: CGFloat? = nil
+    var glyphOffsetY: CGFloat = 0
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 34, height: 34)
-                .overlay { progressRing }
-                .contentShape(Rectangle())
+            Group {
+                if let glyphHeight {
+                    Image(systemName: systemImage)
+                        .resizable()
+                        .scaledToFit()
+                        .fontWeight(.semibold)
+                        .frame(height: glyphHeight)
+                        .offset(y: glyphOffsetY)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .foregroundStyle(.primary)
+            .frame(width: 34, height: 34)
+            .overlay { progressRing }
+            .contentShape(Rectangle())
         }
         .buttonStyle(ResponsiveButtonStyle())
+        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(Text(accessibilityLabel))
     }
 

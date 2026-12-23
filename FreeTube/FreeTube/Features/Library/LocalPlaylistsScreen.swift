@@ -210,12 +210,17 @@ struct LocalPlaylistsScreen: View {
         }
     }
 
+    @ViewBuilder
     private func playlistLink(_ playlist: LocalPlaylistSnapshot, availableIDs: Set<String>) -> some View {
         NavigationLink {
-            LocalPlaylistScreen(
-                playlistID: playlist.id,
-                initialSearchText: matchingVideoTitle(in: playlist) == nil ? "" : searchQuery
-            )
+            if playlist.isReferenceOnly, let sourceID = playlist.sourcePlaylistID {
+                PlaylistScreen(playlistID: sourceID)
+            } else {
+                LocalPlaylistScreen(
+                    playlistID: playlist.id,
+                    initialSearchText: matchingVideoTitle(in: playlist) == nil ? "" : searchQuery
+                )
+            }
         } label: {
             playlistLabel(playlist, availableIDs: availableIDs)
         }
@@ -228,8 +233,10 @@ struct LocalPlaylistsScreen: View {
         } else {
             playlistRow(playlist, availableIDs: availableIDs)
                 .contextMenu {
-                    Button { editingPlaylist = playlist } label: {
-                        Label("Edit details", systemImage: "pencil")
+                    if !playlist.isReferenceOnly {
+                        Button { editingPlaylist = playlist } label: {
+                            Label("Edit details", systemImage: "pencil")
+                        }
                     }
                     if let url = remoteURL(for: playlist) {
                         ShareLink(item: url) {

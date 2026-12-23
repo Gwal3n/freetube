@@ -22,7 +22,10 @@ final class PlaylistArchiveService {
                 descriptionText: playlist.descriptionText,
                 sourcePlaylistID: playlist.sourcePlaylistID,
                 videos: details.videos,
-                customArtworkData: playlist.customArtworkData
+                customArtworkData: playlist.customArtworkData,
+                isReferenceOnly: playlist.isReferenceOnly,
+                referenceVideoCount: playlist.isReferenceOnly ? playlist.videoCount : nil,
+                referenceThumbnailURL: playlist.isReferenceOnly ? playlist.thumbnailURL : nil
             ))
         }
         return PlaylistArchive(playlists: records)
@@ -62,7 +65,10 @@ final class PlaylistArchiveService {
                 title: record.title,
                 descriptionText: record.descriptionText,
                 sourcePlaylistID: record.sourcePlaylistID,
-                videos: record.videos
+                videos: record.videos,
+                isReferenceOnly: record.isReferenceOnly ?? false,
+                referenceVideoCount: record.referenceVideoCount,
+                referenceThumbnailURL: record.referenceThumbnailURL
             )
             await playlists.setArtwork(id: id, data: record.customArtworkData)
         }

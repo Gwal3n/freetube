@@ -22,7 +22,10 @@ final class AppBackupService {
                 descriptionText: playlist.descriptionText,
                 sourcePlaylistID: playlist.sourcePlaylistID,
                 videos: details.videos,
-                customArtworkData: playlist.customArtworkData
+                customArtworkData: playlist.customArtworkData,
+                isReferenceOnly: playlist.isReferenceOnly,
+                referenceVideoCount: playlist.isReferenceOnly ? playlist.videoCount : nil,
+                referenceThumbnailURL: playlist.isReferenceOnly ? playlist.thumbnailURL : nil
             ))
         }
 
@@ -76,7 +79,10 @@ final class AppBackupService {
                 title: playlist.title,
                 descriptionText: playlist.descriptionText,
                 sourcePlaylistID: playlist.sourcePlaylistID,
-                videos: playlist.videos
+                videos: playlist.videos,
+                isReferenceOnly: playlist.isReferenceOnly ?? false,
+                referenceVideoCount: playlist.referenceVideoCount,
+                referenceThumbnailURL: playlist.referenceThumbnailURL
             )
             await playlists.setArtwork(id: id, data: playlist.customArtworkData)
             restoredPlaylistIDs.append(id)

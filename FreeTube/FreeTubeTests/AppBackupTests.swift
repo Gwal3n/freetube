@@ -80,4 +80,24 @@ final class AppBackupTests: XCTestCase {
         let record = try JSONDecoder().decode(AppBackup.PlaylistRecord.self, from: data)
         XCTAssertNil(record.localID)
     }
+
+    func testReferencePlaylistRecordRoundTripKeepsListingMetadata() throws {
+        let thumbnailURL = URL(string: "https://example.com/playlist.jpg")
+        let record = AppBackup.PlaylistRecord(
+            title: "Saved reference",
+            descriptionText: "Description",
+            sourcePlaylistID: "PL123",
+            videos: [],
+            isReferenceOnly: true,
+            referenceVideoCount: 12,
+            referenceThumbnailURL: thumbnailURL
+        )
+        let restored = try JSONDecoder().decode(
+            AppBackup.PlaylistRecord.self,
+            from: JSONEncoder().encode(record)
+        )
+        XCTAssertEqual(restored.isReferenceOnly, true)
+        XCTAssertEqual(restored.referenceVideoCount, 12)
+        XCTAssertEqual(restored.referenceThumbnailURL, thumbnailURL)
+    }
 }
