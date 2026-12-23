@@ -431,19 +431,26 @@ struct FullScreenPlayer: View {
                 .zIndex(5)
             }
 
+            if !isFloating, player.activePanel == .playlist, player.activePlaylist != nil,
+               !usesPortraitFullscreen {
+                playlistBrowserOverlay(
+                    viewportSize: proxy.size,
+                    surfaceHeight: surfaceHeight,
+                    sidePanelWidth: sidePanelWidth,
+                    isLandscape: isLandscape
+                )
+            }
+
             if !isFloating {
             PlayerPlaylistPresentation(
                 size: proxy.size,
-                surfaceHeight: surfaceHeight,
-                sidePanelWidth: sidePanelWidth,
                 isLandscape: isLandscape,
                 usesPortraitFullscreen: usesPortraitFullscreen,
-                expansion: $panelExpansion,
-                onOpenPlaylist: openPlaylist
+                expansion: $panelExpansion
             )
             .opacity(max(0, 1 - collapseProgress * 2.5))
             .allowsHitTesting(collapseProgress < 0.05)
-            .zIndex(6)
+            .zIndex(5)
             }
             }
         .background {
@@ -530,6 +537,7 @@ struct FullScreenPlayer: View {
                 swipeAdjustment.cancel()
                 portraitVideoFullscreen = false
                 player.activePanel = nil
+                player.cancelPanelSheetDrag()
                 panelExpansion = 0
             }
         }
@@ -578,6 +586,7 @@ struct FullScreenPlayer: View {
             player.playerPresentationGestureEnabled = true
             player.playerHoldGestureActive = false
             player.activePanel = nil
+            player.cancelPanelSheetDrag()
             player.portraitPlayerFullscreenActive = false
         }
 
@@ -727,6 +736,35 @@ struct FullScreenPlayer: View {
     }
 
     // MARK: - Lower section
+
+    private func playlistBrowserOverlay(
+        viewportSize: CGSize,
+        surfaceHeight: CGFloat,
+        sidePanelWidth: CGFloat,
+        isLandscape: Bool
+    ) -> some View {
+        let browserTop = surfaceHeight * (1 - panelExpansion)
+        return PlayerPlaylistPanel(
+            isLandscape: isLandscape,
+            expansionProgress: $panelExpansion,
+            expansionTravel: surfaceHeight,
+            onDismiss: {
+                withAnimation(reduceMotion ? nil : InterfaceMotion.content) {
+                    player.activePanel = nil
+                }
+            },
+            onOpenPlaylist: openPlaylist
+        )
+        .frame(
+            width: isLandscape ? sidePanelWidth : viewportSize.width,
+            height: isLandscape ? viewportSize.height : max(0, viewportSize.height - browserTop)
+        )
+        .offset(y: isLandscape ? 0 : browserTop)
+        .transition(isLandscape ? .identity : .move(edge: .bottom))
+        .opacity(max(0, 1 - collapseProgress * 2.5))
+        .allowsHitTesting(collapseProgress < 0.05)
+        .zIndex(6)
+    }
 
     private func toggleFullscreen() {
         if isPortraitVideo {

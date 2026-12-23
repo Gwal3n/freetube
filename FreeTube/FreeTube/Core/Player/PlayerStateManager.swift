@@ -98,6 +98,29 @@ final class PlayerStateManager {
     var portraitPlayerFullscreenActive: Bool = false
     var playerPresentationGestureActive: Bool = false
     var playerHoldGestureActive: Bool = false
+    var panelSheetDragActive: Bool = false
+    @ObservationIgnored private var panelSheetDragToken = 0
+
+    func beginPanelSheetDrag() {
+        panelSheetDragToken &+= 1
+        if !panelSheetDragActive {
+            panelSheetDragActive = true
+        }
+    }
+
+    func endPanelSheetDrag() {
+        let token = panelSheetDragToken
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, self.panelSheetDragToken == token else { return }
+            self.panelSheetDragActive = false
+        }
+    }
+
+    func cancelPanelSheetDrag() {
+        panelSheetDragToken &+= 1
+        panelSheetDragActive = false
+    }
 
     func removeFromUpNext(videoID: String) {
         if activePlaylist != nil {
@@ -124,6 +147,7 @@ final class PlayerStateManager {
     }
 
     func togglePanel(_ panel: PlayerPanel) {
+        cancelPanelSheetDrag()
         activePanel = activePanel == panel ? nil : panel
     }
 
@@ -701,6 +725,7 @@ final class PlayerStateManager {
         miniPlayerVisible = false
         fullScreenPresented = false
         activePanel = nil
+        cancelPanelSheetDrag()
         expandedPlayerSurfaceHeight = 0
         playerPanelAtTop = true
         playerPresentationGestureEnabled = true

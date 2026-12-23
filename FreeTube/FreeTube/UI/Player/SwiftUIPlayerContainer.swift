@@ -15,6 +15,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
 
     @State private var presentationTranslation: CGFloat = 0
     @State private var dragIsVertical: Bool?
+    @State private var expandedDragStartLocation: CGPoint?
     @State private var expandedDragStartedDown = false
     @State private var expandedDragCanCollapse = false
     @State private var expandedDragBlockedByHold = false
@@ -439,11 +440,24 @@ struct SwiftUIPlayerContainer<Content: View>: View {
     private func expandedPresentationGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in
+                if expandedDragStartLocation != value.startLocation {
+                    expandedDragStartLocation = value.startLocation
+                    dragIsVertical = nil
+                    expandedDragStartedDown = false
+                    expandedDragCanCollapse = false
+                    expandedDragBlockedByHold = false
+                }
                 if player.playerHoldGestureActive {
                     expandedDragBlockedByHold = true
                     return
                 }
                 guard !expandedDragBlockedByHold else { return }
+                if player.panelSheetDragActive {
+                    expandedDragCanCollapse = false
+                    player.playerPresentationGestureActive = false
+                    if presentationTranslation != 0 { presentationTranslation = 0 }
+                    return
+                }
                 guard player.fullScreenPresented,
                       verticalSizeClass != .compact,
                       player.playerPresentationGestureEnabled else { return }
@@ -466,6 +480,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
             }
             .onEnded { value in
                 defer {
+                    expandedDragStartLocation = nil
                     expandedDragBlockedByHold = false
                     dragIsVertical = nil
                     expandedDragStartedDown = false
@@ -474,6 +489,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
                 }
                 guard player.fullScreenPresented,
                       !player.playerHoldGestureActive,
+                      !player.panelSheetDragActive,
                       !expandedDragBlockedByHold,
                       dragIsVertical == true,
                       expandedDragStartedDown,
@@ -498,6 +514,7 @@ struct SwiftUIPlayerContainer<Content: View>: View {
 
     private func animateCollapse(in size: CGSize) {
         player.activePanel = nil
+        player.cancelPanelSheetDrag()
         player.activeSheet = nil
         guard !reduceMotion else {
             player.fullScreenPresented = false

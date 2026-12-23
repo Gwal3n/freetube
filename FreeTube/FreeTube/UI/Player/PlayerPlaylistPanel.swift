@@ -13,11 +13,9 @@ struct PlayerPlaylistPanel: View {
     @State private var blocklist = VideoBlocklist.shared
     @State private var savedMomentStore = SavedMomentStore.shared
 
-    let isPresented: Bool
     let isLandscape: Bool
     @Binding var expansionProgress: CGFloat
     let expansionTravel: CGFloat
-    let onOpen: () -> Void
     let onDismiss: () -> Void
     let onOpenPlaylist: (String) -> Void
 
@@ -38,7 +36,6 @@ struct PlayerPlaylistPanel: View {
     @State private var showsSavedNotice = false
     @State private var savedNoticeIsRemoval = false
     @State private var savedNoticeGeneration = 0
-    @State private var showsLeaveConfirmation = false
     @State private var momentSheetVideo: Video?
     private let localPlaylistService = LocalPlaylistService()
 
@@ -51,16 +48,38 @@ struct PlayerPlaylistPanel: View {
 
     var body: some View {
         Group {
-            if isPresented {
-                browser
-                    .transition(isLandscape ? .identity : .move(edge: .bottom).combined(with: .opacity))
-            } else {
-                dock
-                    .transition(.opacity)
+            if let playlist {
+                browser(playlist)
             }
         }
+    }
+
+    private func browser(_ currentPlaylist: Playlist) -> some View {
+        VStack(spacing: 0) {
+            header(currentPlaylist)
+            Divider().opacity(0.45)
+            ScrollViewReader { scrollProxy in
+                playlistScroll
+                    .onAppear {
+                        guard player.queue.items.indices.contains(player.queue.currentIndex) else { return }
+                        scrollProxy.scrollTo(player.queue.currentIndex, anchor: .center)
+                    }
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: isLandscape ? 0 : 16 * (1 - expansionProgress), style: .continuous))
+        .overlay(alignment: isLandscape ? .leading : .top) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(width: isLandscape ? 0.5 : nil, height: isLandscape ? nil : 0.5)
+        }
+        .shadow(color: .black.opacity(0.28), radius: 14)
+        // Move the sheet after applying its background and clipping.
+        .offset(y: isLandscape ? 0 : max(0, dismissTranslation))
+        .onAppear {
+            resetTransientState()
+        }
         .onChange(of: playlist?.id) { _, _ in
-            showsLeaveConfirmation = false
             lastAutomaticPageCount = nil
             isSavedLocally = false
             hasLoadedSavedState = false
@@ -68,6 +87,7 @@ struct PlayerPlaylistPanel: View {
             saveError = nil
             showsSavedNotice = false
             savedNoticeGeneration &+= 1
+            resetTransientState()
         }
         .task(id: playlist?.id) {
             guard let playlist, !playlist.id.hasPrefix("local:") else { return }
@@ -77,21 +97,11 @@ struct PlayerPlaylistPanel: View {
             guard let playlist, !playlist.id.hasPrefix("local:") else { return }
             Task { await refreshSavedState(for: playlist.id) }
         }
-        .onChange(of: isPresented) { _, presented in
-            guard !presented else { return }
-            showsSavedNotice = false
-            savedNoticeGeneration &+= 1
-            dismissTranslation = 0
-            dragStartProgress = nil
-            listScrollOffset = 0
-            listOverscroll = 0
-            listDismissOrigin = 0
-            listDragStartExpansion = 0
-            isDraggingListSheet = false
-            suppressPlaylistSelection = false
+        .onDisappear {
+            player.endPanelSheetDrag()
         }
         .overlay(alignment: .bottom) {
-            if isPresented && showsSavedNotice {
+            if showsSavedNotice {
                 TransientNoticePill(
                     title: savedNoticeIsRemoval ? Text("Playlist removed") : Text("Playlist saved"),
                     systemImage: savedNoticeIsRemoval ? "bookmark.slash" : "checkmark",
@@ -102,18 +112,6 @@ struct PlayerPlaylistPanel: View {
             }
         }
         .errorToast($saveError)
-        .confirmationDialog(
-            "Leave playlist?",
-            isPresented: $showsLeaveConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Leave Playlist", role: .destructive) {
-                player.leavePlaylist()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The current video will keep playing with regular recommendations.")
-        }
         .sheet(item: $momentSheetVideo) { video in
             SavedMomentsSheet(video: video) { selectedVideo in
                 let preservesPlaylist = player.activePlaylist != nil
@@ -123,215 +121,114 @@ struct PlayerPlaylistPanel: View {
         }
     }
 
-    @ViewBuilder
-    private var dock: some View {
-        if let playlist {
-            Group {
-                if isLandscape {
-                    Button(action: onOpen) {
-                        Image(systemName: "list.bullet.rectangle")
-                            .font(.title3)
-                            .frame(width: 46, height: 46)
+    private func header(_ playlist: Playlist) -> some View {
+        VStack(spacing: 0) {
+            if !isLandscape {
+                Capsule()
+                    .fill(.secondary.opacity(0.55))
+                    .frame(width: 36, height: 5)
+                    .padding(.top, 7)
+                    .accessibilityHidden(true)
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text("\(player.queue.items.count) videos")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 2) {
+                    Button {
+                        onOpenPlaylist(playlist.id)
+                    } label: {
+                        Image(systemName: "arrow.up.right")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(ResponsiveButtonStyle())
-                    .accessibilityLabel("Open playlist, \(playlist.title)")
-                } else {
-                    HStack(spacing: 0) {
-                        Button(action: onOpen) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "list.bullet.rectangle")
-                                    .font(.title3)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(playlist.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(1)
-                                    Group {
-                                        if isPlayingPlaylistItem {
-                                            Text("\(player.queue.currentIndex + 1) of \(playlist.videoCount ?? player.queue.items.count)")
-                                        } else {
-                                            Text("Resumes after queue")
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open playlist page")
+                    if !playlist.id.hasPrefix("local:") {
+                        Button {
+                            Task { await toggleLocalSave(playlist) }
+                        } label: {
+                            Group {
+                                if isSavingLocally || !hasLoadedSavedState {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: isSavedLocally ? "bookmark.fill" : "bookmark")
                                 }
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.up")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
                             }
-                            .padding(.leading, 16)
-                            .padding(.trailing, 4)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(ResponsiveButtonStyle())
-                        .accessibilityLabel("Open playlist, \(playlist.title)")
-
-                        Button {
-                            showsLeaveConfirmation = true
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 44, height: 52)
-                                .contentShape(Rectangle())
-                        }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Leave playlist")
+                        .disabled(isSavingLocally || !hasLoadedSavedState)
+                        .accessibilityLabel(isSavedLocally ? "Remove saved playlist" : "Save playlist")
+                        if let url = playlist.youtubeURL {
+                            Menu {
+                                Button {
+                                    UIPasteboard.general.url = url
+                                } label: {
+                                    Label("Copy link", systemImage: "link")
+                                }
+                                Button {
+                                    openURL(url)
+                                } label: {
+                                    Label("Open in browser", systemImage: "safari")
+                                }
+                                ShareLink(item: url) {
+                                    Label("Share playlist", systemImage: "square.and.arrow.up")
+                                }
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                                    .foregroundStyle(.primary)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Share playlist")
+                        }
                     }
-                    .padding(.trailing, 8)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.bold))
+                            .frame(width: 32, height: 32)
+                            .background(.quaternary, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide playlist panel")
                 }
+                .font(.system(size: 15, weight: .semibold))
             }
-            .background {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .fill(Color(uiColor: .systemBackground))
-                    .allowsHitTesting(false)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-            .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-            .padding(.horizontal, isLandscape ? 0 : 16)
-            .padding(.bottom, isLandscape ? 0 : PlayerLayoutMetrics.safeAreaInsets.bottom + 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isLandscape ? .center : .bottom)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
+        .contentShape(Rectangle())
+        .simultaneousGesture(headerDragGesture)
     }
 
     @ViewBuilder
-    private var browser: some View {
-        if let playlist {
-            VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if !isLandscape {
-                        Capsule()
-                            .fill(.secondary.opacity(0.55))
-                            .frame(width: 36, height: 5)
-                            .padding(.top, 7)
-                            .accessibilityHidden(true)
-                    }
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(playlist.title)
-                                .font(.headline)
-                                .lineLimit(1)
-                            Text("\(player.queue.items.count) videos")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        HStack(spacing: 2) {
-                            Button {
-                                onOpenPlaylist(playlist.id)
-                            } label: {
-                                Image(systemName: "arrow.up.right")
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open playlist page")
-                            if !playlist.id.hasPrefix("local:") {
-                                Button {
-                                    Task { await toggleLocalSave(playlist) }
-                                } label: {
-                                    Group {
-                                        if isSavingLocally || !hasLoadedSavedState {
-                                            ProgressView()
-                                        } else {
-                                            Image(systemName: isSavedLocally ? "bookmark.fill" : "bookmark")
-                                        }
-                                    }
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isSavingLocally || !hasLoadedSavedState)
-                                .accessibilityLabel(isSavedLocally ? "Remove saved playlist" : "Save playlist")
-                                if let url = playlist.youtubeURL {
-                                    Menu {
-                                        Button {
-                                            UIPasteboard.general.url = url
-                                        } label: {
-                                            Label("Copy link", systemImage: "link")
-                                        }
-                                        Button {
-                                            openURL(url)
-                                        } label: {
-                                            Label("Open in browser", systemImage: "safari")
-                                        }
-                                        ShareLink(item: url) {
-                                            Label("Share playlist", systemImage: "square.and.arrow.up")
-                                        }
-                                    } label: {
-                                        Image(systemName: "square.and.arrow.up")
-                                            .foregroundStyle(.primary)
-                                            .frame(width: 44, height: 44)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Share playlist")
-                                }
-                            }
-                            Button(action: onDismiss) {
-                                Image(systemName: "xmark")
-                                    .font(.subheadline.weight(.bold))
-                                    .frame(width: 32, height: 32)
-                                    .background(.quaternary, in: Circle())
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Hide playlist panel")
-                        }
-                        .font(.system(size: 15, weight: .semibold))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                }
-                .contentShape(Rectangle())
-                .simultaneousGesture(headerDragGesture)
-
-                Divider().opacity(0.45)
-
-                ScrollViewReader { scrollProxy in
-                    Group {
-                        if #available(iOS 18.0, *) {
-                            playlistRows
-                                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                                    geometry.contentOffset.y + geometry.contentInsets.top
-                                } action: { _, rawOffset in
-                                    listScrollOffset = max(0, rawOffset)
-                                    listOverscroll = max(0, -rawOffset)
-                                    if isDraggingListSheet, listDismissOrigin == 0,
-                                       listOverscroll <= 0.5 {
-                                        isDraggingListSheet = false
-                                    }
-                                }
-                                .simultaneousGesture(listHandoffDismissGesture)
-                        } else {
-                            playlistRows
-                        }
-                    }
-                    .onAppear {
-                        guard player.queue.items.indices.contains(player.queue.currentIndex) else { return }
-                        scrollProxy.scrollTo(player.queue.currentIndex, anchor: .center)
+    private var playlistScroll: some View {
+        if #available(iOS 18.0, *) {
+            playlistRows
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top
+                } action: { _, rawOffset in
+                    listScrollOffset = max(0, rawOffset)
+                    listOverscroll = max(0, -rawOffset)
+                    if isDraggingListSheet, listDismissOrigin == 0,
+                       listOverscroll <= 0.5 {
+                        isDraggingListSheet = false
                     }
                 }
-            }
-            .background(Color(uiColor: .systemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: isLandscape ? 0 : 16 * (1 - expansionProgress), style: .continuous))
-            .overlay(alignment: isLandscape ? .leading : .top) {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(width: isLandscape ? 0.5 : nil, height: isLandscape ? nil : 0.5)
-            }
-            .shadow(color: .black.opacity(0.28), radius: 14)
-            .offset(y: isLandscape ? 0 : dismissTranslation)
+                .simultaneousGesture(listHandoffDismissGesture)
+        } else {
+            playlistRows
         }
     }
 
@@ -503,6 +400,17 @@ struct PlayerPlaylistPanel: View {
         }
     }
 
+    private func resetTransientState() {
+        dismissTranslation = 0
+        dragStartProgress = nil
+        listScrollOffset = 0
+        listOverscroll = 0
+        listDismissOrigin = 0
+        listDragStartExpansion = 0
+        isDraggingListSheet = false
+        suppressPlaylistSelection = false
+    }
+
     /// Match the chapter browser's handoff: the list scrolls normally until it reaches its
     /// top, then the entire sheet follows a continued downward drag. The expanded detent
     /// returns to the compact detent first; a subsequent pull dismisses it.
@@ -511,6 +419,7 @@ struct PlayerPlaylistPanel: View {
             .onChanged { value in
                 guard !isLandscape, value.translation.height > 0,
                       abs(value.translation.height) > abs(value.translation.width) else { return }
+                player.beginPanelSheetDrag()
                 if !isDraggingListSheet {
                     guard listScrollOffset <= 1 else { return }
                     listDismissOrigin = value.translation.height
@@ -527,6 +436,7 @@ struct PlayerPlaylistPanel: View {
                 }
             }
             .onEnded { value in
+                defer { player.endPanelSheetDrag() }
                 guard !isLandscape else { return }
                 if isDraggingListSheet {
                     let finalTravel = max(0, value.translation.height - listDismissOrigin)
@@ -565,18 +475,21 @@ struct PlayerPlaylistPanel: View {
             .onChanged { value in
                 guard !isLandscape,
                       abs(value.translation.height) > abs(value.translation.width) else { return }
+                player.beginPanelSheetDrag()
                 if dragStartProgress == nil { dragStartProgress = expansionProgress }
                 let start = dragStartProgress ?? 0
                 expansionProgress = min(1, max(0, start - value.translation.height / max(1, expansionTravel)))
                 dismissTranslation = start == 0 ? max(0, value.translation.height) : 0
             }
             .onEnded { value in
+                defer { player.endPanelSheetDrag() }
                 guard !isLandscape else { return }
                 guard let start = dragStartProgress else { return }
                 dragStartProgress = nil
-                if start == 0, value.translation.height > 70,
-                   value.predictedEndTranslation.height > 70 {
-                    dismissTranslation = 0
+                let finalPosition = max(0, value.translation.height)
+                let projectedPosition = max(0, value.predictedEndTranslation.height)
+                if start == 0, finalPosition >= Self.dismissalThreshold,
+                   projectedPosition >= Self.dismissalThreshold {
                     onDismiss()
                 } else {
                     withAnimation(reduceMotion ? nil : InterfaceMotion.quick) {
