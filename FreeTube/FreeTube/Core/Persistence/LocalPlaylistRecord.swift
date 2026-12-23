@@ -18,6 +18,7 @@ final class LocalPlaylistRecord {
     var isReferenceOnly: Bool = false
     var referenceVideoCount: Int?
     var referenceThumbnailURL: URL?
+    var copiedFromPlaylistID: String?
 
     init(
         playlistID: String = UUID().uuidString,
@@ -26,7 +27,8 @@ final class LocalPlaylistRecord {
         sourcePlaylistID: String? = nil,
         isReferenceOnly: Bool = false,
         referenceVideoCount: Int? = nil,
-        referenceThumbnailURL: URL? = nil
+        referenceThumbnailURL: URL? = nil,
+        copiedFromPlaylistID: String? = nil
     ) {
         self.playlistID = playlistID
         self.title = title
@@ -41,5 +43,6 @@ final class LocalPlaylistRecord {
         self.isReferenceOnly = isReferenceOnly
         self.referenceVideoCount = referenceVideoCount
         self.referenceThumbnailURL = referenceThumbnailURL
+        self.copiedFromPlaylistID = copiedFromPlaylistID
     }
 }

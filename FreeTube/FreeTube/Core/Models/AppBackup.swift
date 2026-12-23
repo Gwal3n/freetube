@@ -34,6 +34,7 @@ struct AppBackup: Codable, Sendable {
         var isReferenceOnly: Bool? = nil
         var referenceVideoCount: Int? = nil
         var referenceThumbnailURL: URL? = nil
+        var copiedFromPlaylistID: String? = nil
     }
 
     struct SearchRecord: Codable, Sendable {

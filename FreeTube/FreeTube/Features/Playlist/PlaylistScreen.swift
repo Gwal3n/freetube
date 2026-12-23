@@ -15,6 +15,7 @@ struct PlaylistScreen: View {
     }
     @State private var searchFieldIsActive = false
     @State private var isSavedLocally = false
+    @State private var hasLocalCopy = false
     @State private var isSavingReference = false
     @State private var isCopyingPlaylist = false
     @State private var savedNotice: SavedNotice?
@@ -27,12 +28,14 @@ struct PlaylistScreen: View {
         case saved
         case removed
         case copied
+        case copyRemoved
 
         var title: LocalizedStringKey {
             switch self {
             case .saved: "Playlist saved"
             case .removed: "Playlist removed"
             case .copied: "Copy saved to Playlists"
+            case .copyRemoved: "Copy removed"
             }
         }
 
@@ -40,6 +43,7 @@ struct PlaylistScreen: View {
             switch self {
             case .saved, .copied: "checkmark"
             case .removed: "bookmark.slash"
+            case .copyRemoved: "minus.circle"
             }
         }
     }
@@ -219,11 +223,14 @@ struct PlaylistScreen: View {
     private func refreshSavedState() async {
         guard let id = model.details?.playlist.id else {
             isSavedLocally = false
+            hasLocalCopy = false
             return
         }
         let saved = await localPlaylistService.isRemoteSaved(id: id)
+        let copied = await localPlaylistService.hasLocalCopy(sourcePlaylistID: id)
         guard !Task.isCancelled, model.details?.playlist.id == id else { return }
         isSavedLocally = saved
+        hasLocalCopy = copied
     }
 
     private func refreshWatchHistory() async {
@@ -267,10 +274,10 @@ struct PlaylistScreen: View {
         HStack(spacing: 12) {
             Capsule()
                 .fill(.quaternary)
-                .frame(width: 100, height: 34)
-            Circle()
+                .frame(width: 86, height: 34)
+            Capsule()
                 .fill(.quaternary)
-                .frame(width: 34, height: 34)
+                .frame(width: 42, height: 34)
             Spacer(minLength: 8)
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { _ in
@@ -333,7 +340,7 @@ struct PlaylistScreen: View {
     }
 
     private func playAllButton(_ details: PlaylistDetails, playable: Bool) -> some View {
-        PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
+        PlaylistHeaderActionButton(title: "Play", systemImage: "play.fill", style: .primary) {
             if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
                 player.loadPlaylist(details, startAt: first)
             }
@@ -342,10 +349,10 @@ struct PlaylistScreen: View {
     }
 
     private func shuffleButton(_ details: PlaylistDetails, playable: Bool) -> some View {
-        PlaylistHeaderIconButton(
+        PlaylistHeaderActionButton(
             systemImage: "shuffle",
             accessibilityLabel: "Shuffle",
-            glyphHeight: 20
+            style: .tonal
         ) {
             if let first = details.videos.filter({ !blocklist.blocks($0) }).randomElement() {
                 player.loadPlaylist(details, startAt: first, shuffled: true)
@@ -363,7 +370,8 @@ struct PlaylistScreen: View {
     }
 
     private func saveButton(_ details: PlaylistDetails) -> some View {
-        Menu {
+        let isSaved = isSavedLocally || hasLocalCopy
+        return Menu {
             if isSavedLocally {
                 Button {
                     Task { await removeSavedFromPlaylists(details.playlist) }
@@ -377,10 +385,18 @@ struct PlaylistScreen: View {
                     Label("Save to Playlists", systemImage: "bookmark")
                 }
             }
-            Button {
-                Task { await savePlaylistCopy(details.playlist) }
-            } label: {
-                Label("Save a Copy", systemImage: "square.on.square")
+            if hasLocalCopy {
+                Button {
+                    Task { await removeLocalCopy(details.playlist) }
+                } label: {
+                    Label("Remove Copy", systemImage: "minus.circle")
+                }
+            } else {
+                Button {
+                    Task { await savePlaylistCopy(details.playlist) }
+                } label: {
+                    Label("Save a Copy", systemImage: "square.on.square")
+                }
             }
         } label: {
             Group {
@@ -388,7 +404,7 @@ struct PlaylistScreen: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    actionGlyph(isSavedLocally ? "bookmark.fill" : "bookmark", height: 20)
+                    actionGlyph(isSaved ? "bookmark.fill" : "bookmark", height: 20)
                 }
             }
             .frame(width: 34, height: 34)
@@ -397,7 +413,7 @@ struct PlaylistScreen: View {
         .buttonStyle(ResponsiveButtonStyle())
         .foregroundStyle(.primary)
         .accessibilityLabel("Save")
-        .accessibilityValue(isCopyingPlaylist ? "Saving" : (isSavedLocally ? "Saved" : "Not saved"))
+        .accessibilityValue(isCopyingPlaylist ? "Saving" : (isSaved ? "Saved" : "Not saved"))
     }
 
     private func shareButton(_ details: PlaylistDetails) -> some View {
@@ -614,11 +630,19 @@ struct PlaylistScreen: View {
         defer { isCopyingPlaylist = false }
         do {
             try await localPlaylistService.saveIndependentCopy(of: playlist)
+            hasLocalCopy = true
             showSavedNotice(.copied)
         } catch {
             guard !(error is CancellationError) else { return }
             errorPresenter.present(ErrorState(from: error))
         }
+    }
+
+    private func removeLocalCopy(_ playlist: Playlist) async {
+        guard !isCopyingPlaylist else { return }
+        await localPlaylistService.removeLocalCopies(sourcePlaylistID: playlist.id)
+        hasLocalCopy = false
+        showSavedNotice(.copyRemoved)
     }
 
     private func showSavedNotice(_ notice: SavedNotice) {

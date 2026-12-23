@@ -8,10 +8,27 @@ struct PlaylistHeaderActionButton: View {
         case tonal
     }
 
-    let title: String
+    let title: String?
     let systemImage: String
-    var style: Style = .tonal
+    let style: Style
+    private let accessibilityLabel: String
     let action: () -> Void
+
+    init(title: String, systemImage: String, style: Style = .tonal, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.style = style
+        accessibilityLabel = title
+        self.action = action
+    }
+
+    init(systemImage: String, accessibilityLabel: String, style: Style = .tonal, action: @escaping () -> Void) {
+        title = nil
+        self.systemImage = systemImage
+        self.style = style
+        self.accessibilityLabel = accessibilityLabel
+        self.action = action
+    }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
@@ -21,8 +38,10 @@ struct PlaylistHeaderActionButton: View {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
                     .font(.footnote.weight(.semibold))
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
+                if let title {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                }
             }
             .foregroundStyle(foreground)
             .fixedSize(horizontal: true, vertical: false)
@@ -33,7 +52,7 @@ struct PlaylistHeaderActionButton: View {
         }
         .buttonStyle(ResponsiveButtonStyle())
         .opacity(isEnabled ? 1 : 0.4)
-        .accessibilityLabel(Text(title))
+        .accessibilityLabel(Text(accessibilityLabel))
     }
 
     private var foreground: Color {

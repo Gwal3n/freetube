@@ -33,6 +33,7 @@ actor LocalPlaylistWriter {
                 title: record.title,
                 descriptionText: record.descriptionText,
                 sourcePlaylistID: record.sourcePlaylistID,
+                copiedFromPlaylistID: record.copiedFromPlaylistID,
                 videoCount: itemCount,
                 thumbnailURL: thumbnailURL,
                 customArtworkData: record.customArtworkData,
@@ -96,6 +97,7 @@ actor LocalPlaylistWriter {
                 title: record.title,
                 descriptionText: record.descriptionText,
                 sourcePlaylistID: record.sourcePlaylistID,
+                copiedFromPlaylistID: record.copiedFromPlaylistID,
                 videoCount: itemCount,
                 thumbnailURL: thumbnailURL,
                 customArtworkData: record.customArtworkData,
@@ -288,6 +290,36 @@ actor LocalPlaylistWriter {
         delete(playlistID: playlistID)
     }
 
+    func hasCopiedPlaylist(sourcePlaylistID: String) -> Bool {
+        !copiedPlaylistRecords(sourcePlaylistID: sourcePlaylistID).isEmpty
+    }
+
+    func removeCopiedPlaylists(sourcePlaylistID: String) {
+        let ids = Set(copiedPlaylistRecords(sourcePlaylistID: sourcePlaylistID).map(\.playlistID))
+        guard !ids.isEmpty else { return }
+        deletePlaylists(ids)
+    }
+
+    @discardableResult
+    func duplicatePlaylist(
+        playlistID: String,
+        title: String,
+        copiedFromPlaylistID: String? = nil
+    ) -> String? {
+        guard let source = details(playlistID: playlistID) else { return nil }
+        let newID = replace(
+            title: title,
+            descriptionText: source.playlist.descriptionText,
+            sourcePlaylistID: nil,
+            videos: source.videos,
+            copiedFromPlaylistID: copiedFromPlaylistID
+        )
+        if let artwork = source.playlist.customArtworkData {
+            setArtwork(playlistID: newID, data: artwork)
+        }
+        return newID
+    }
+
     @discardableResult
     func saveReference(
         sourcePlaylistID: String,
@@ -331,7 +363,8 @@ actor LocalPlaylistWriter {
         requiresMetadataHydration: Bool = false,
         isReferenceOnly: Bool = false,
         referenceVideoCount: Int? = nil,
-        referenceThumbnailURL: URL? = nil
+        referenceThumbnailURL: URL? = nil,
+        copiedFromPlaylistID: String? = nil
     ) -> String {
         let playlistID = create(
             title: title,
@@ -348,6 +381,7 @@ actor LocalPlaylistWriter {
             record.isReferenceOnly = isReferenceOnly
             record.referenceVideoCount = isReferenceOnly ? referenceVideoCount : nil
             record.referenceThumbnailURL = isReferenceOnly ? referenceThumbnailURL : nil
+            record.copiedFromPlaylistID = copiedFromPlaylistID
         }
         if !isReferenceOnly {
             for (index, video) in videos.enumerated() {
@@ -608,6 +642,14 @@ actor LocalPlaylistWriter {
         let source = sourcePlaylistID
         let descriptor = FetchDescriptor<LocalPlaylistRecord>(predicate: #Predicate { $0.sourcePlaylistID == source })
         return try? modelContext.fetch(descriptor).first
+    }
+
+    private func copiedPlaylistRecords(sourcePlaylistID: String) -> [LocalPlaylistRecord] {
+        let source = sourcePlaylistID
+        let descriptor = FetchDescriptor<LocalPlaylistRecord>(
+            predicate: #Predicate { $0.copiedFromPlaylistID == source }
+        )
+        return (try? modelContext.fetch(descriptor)) ?? []
     }
 
     private func refreshJob(playlistID: String) -> LocalPlaylistRefreshJob? {

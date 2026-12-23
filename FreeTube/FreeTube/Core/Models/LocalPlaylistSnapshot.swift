@@ -5,6 +5,7 @@ nonisolated struct LocalPlaylistSnapshot: Identifiable, Hashable, Sendable {
     let title: String
     let descriptionText: String?
     let sourcePlaylistID: String?
+    let copiedFromPlaylistID: String?
     let videoCount: Int
     let thumbnailURL: URL?
     let customArtworkData: Data?

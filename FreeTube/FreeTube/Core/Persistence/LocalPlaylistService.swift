@@ -84,6 +84,12 @@ nonisolated final class LocalPlaylistService: Sendable {
     }
     func isRemoteSaved(id: String) async -> Bool { await writer.isRemotePlaylistSaved(id) }
     func removeRemotePlaylist(id: String) async { await writer.deleteRemotePlaylist(id) }
+    func hasLocalCopy(sourcePlaylistID: String) async -> Bool {
+        await writer.hasCopiedPlaylist(sourcePlaylistID: sourcePlaylistID)
+    }
+    func removeLocalCopies(sourcePlaylistID: String) async {
+        await writer.removeCopiedPlaylists(sourcePlaylistID: sourcePlaylistID)
+    }
 
     /// Saves every available page of a public YouTube playlist as a standalone local snapshot.
     func saveRemotePlaylist(_ playlist: Playlist) async throws {
@@ -102,7 +108,39 @@ nonisolated final class LocalPlaylistService: Sendable {
             title: pages.title,
             descriptionText: pages.descriptionText,
             sourcePlaylistID: nil,
-            videos: pages.videos
+            videos: pages.videos,
+            copiedFromPlaylistID: playlist.id
+        )
+    }
+
+    func saveLocalCopy(of snapshot: LocalPlaylistSnapshot) async throws {
+        if snapshot.isReferenceOnly {
+            guard let sourceID = snapshot.sourcePlaylistID else { return }
+            let playlist = Playlist(
+                id: sourceID,
+                title: snapshot.title,
+                channelID: nil,
+                channelName: nil,
+                thumbnailURL: snapshot.thumbnailURL,
+                videoCount: snapshot.videoCount,
+                descriptionText: snapshot.descriptionText,
+                isOwnedByUser: false
+            )
+            try await saveIndependentCopy(of: playlist)
+        } else {
+            _ = await writer.duplicatePlaylist(
+                playlistID: snapshot.id,
+                title: snapshot.title,
+                copiedFromPlaylistID: snapshot.sourcePlaylistID
+            )
+        }
+    }
+
+    func duplicatePlaylist(_ snapshot: LocalPlaylistSnapshot) async {
+        _ = await writer.duplicatePlaylist(
+            playlistID: snapshot.id,
+            title: String(localized: "\(snapshot.title) Copy"),
+            copiedFromPlaylistID: nil
         )
     }
 

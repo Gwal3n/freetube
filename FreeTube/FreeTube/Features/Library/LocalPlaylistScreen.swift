@@ -385,16 +385,16 @@ struct LocalPlaylistScreen: View {
     private func localActionToolbar(_ local: LocalPlaylistDetails) -> some View {
         let playable = local.videos.contains { !blocklist.blocks($0) } && editingMode == nil
         return HStack(spacing: 18) {
-            PlaylistHeaderActionButton(title: "Play all", systemImage: "play.fill", style: .primary) {
+            PlaylistHeaderActionButton(title: "Play", systemImage: "play.fill", style: .primary) {
                 let playback = playbackDetails(for: local)
                 guard let first = playback.videos.first(where: { !blocklist.blocks($0) }) else { return }
                 player.loadPlaylist(playback, startAt: first, origin: .local)
             }
             .disabled(!playable)
-            PlaylistHeaderIconButton(
+            PlaylistHeaderActionButton(
                 systemImage: "shuffle",
                 accessibilityLabel: "Shuffle",
-                glyphHeight: 20
+                style: .tonal
             ) {
                 guard let random = local.videos.filter({ !blocklist.blocks($0) }).randomElement() else { return }
                 player.loadPlaylist(playbackDetails(for: local), startAt: random, shuffled: true, origin: .local)

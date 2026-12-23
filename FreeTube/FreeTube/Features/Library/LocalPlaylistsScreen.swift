@@ -5,6 +5,7 @@ import UIKit
 @available(iOS 17.0, *)
 struct LocalPlaylistsScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppErrorPresenter.self) private var errorPresenter
     @State private var playlists: [LocalPlaylistSnapshot] = []
     @State private var hasLoaded = false
     @State private var showingCreate = false
@@ -238,6 +239,19 @@ struct LocalPlaylistsScreen: View {
                             Label("Edit details", systemImage: "pencil")
                         }
                     }
+                    if playlist.isSavedFromYouTube {
+                        Button {
+                            Task { await saveLocalCopy(playlist) }
+                        } label: {
+                            Label("Save a Local Copy", systemImage: "square.on.square")
+                        }
+                    } else {
+                        Button {
+                            Task { await duplicatePlaylist(playlist) }
+                        } label: {
+                            Label("Duplicate Playlist", systemImage: "doc.on.doc")
+                        }
+                    }
                     if let url = remoteURL(for: playlist) {
                         ShareLink(item: url) {
                             Label("Share playlist", systemImage: "square.and.arrow.up")
@@ -274,6 +288,18 @@ struct LocalPlaylistsScreen: View {
             thumbnailURL: playlist.thumbnailURL, videoCount: playlist.videoCount,
             descriptionText: playlist.descriptionText, isOwnedByUser: false
         ).youtubeURL
+    }
+
+    private func saveLocalCopy(_ playlist: LocalPlaylistSnapshot) async {
+        do {
+            try await service.saveLocalCopy(of: playlist)
+        } catch {
+            errorPresenter.present(ErrorState(from: error))
+        }
+    }
+
+    private func duplicatePlaylist(_ playlist: LocalPlaylistSnapshot) async {
+        await service.duplicatePlaylist(playlist)
     }
 
     private func playlistRow(_ playlist: LocalPlaylistSnapshot, availableIDs: Set<String>) -> some View {
