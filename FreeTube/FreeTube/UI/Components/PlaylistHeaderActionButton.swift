@@ -37,7 +37,7 @@ struct PlaylistHeaderActionButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
-                    .font(.footnote.weight(.semibold))
+                    .font(title == nil ? .subheadline.weight(.semibold) : .footnote.weight(.semibold))
                 if let title {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
@@ -48,6 +48,12 @@ struct PlaylistHeaderActionButton: View {
             .padding(.horizontal, horizontalPadding)
             .frame(width: title == nil ? 34 : nil, height: 34)
             .background(background, in: Capsule())
+            .overlay {
+                if style == .tonal {
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.08), lineWidth: 0.5)
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(ResponsiveButtonStyle())
@@ -70,7 +76,7 @@ struct PlaylistHeaderActionButton: View {
     private var background: AnyShapeStyle {
         switch style {
         case .primary: return AnyShapeStyle(colorScheme == .dark ? Color.white : Color.black)
-        case .tonal: return AnyShapeStyle(Color.primary.opacity(0.12))
+        case .tonal: return AnyShapeStyle(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12))
         }
     }
 }
