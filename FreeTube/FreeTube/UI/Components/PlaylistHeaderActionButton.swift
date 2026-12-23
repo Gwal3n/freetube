@@ -45,14 +45,19 @@ struct PlaylistHeaderActionButton: View {
             }
             .foregroundStyle(foreground)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, style == .primary ? 18 : 14)
-            .frame(height: 34)
+            .padding(.horizontal, horizontalPadding)
+            .frame(width: title == nil ? 34 : nil, height: 34)
             .background(background, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(ResponsiveButtonStyle())
         .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(Text(accessibilityLabel))
+    }
+
+    private var horizontalPadding: CGFloat {
+        guard title != nil else { return 0 }
+        return style == .primary ? 18 : 14
     }
 
     private var foreground: Color {

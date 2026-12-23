@@ -275,9 +275,9 @@ struct PlaylistScreen: View {
             Capsule()
                 .fill(.quaternary)
                 .frame(width: 86, height: 34)
-            Capsule()
+            Circle()
                 .fill(.quaternary)
-                .frame(width: 42, height: 34)
+                .frame(width: 34, height: 34)
             Spacer(minLength: 8)
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { _ in
