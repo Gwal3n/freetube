@@ -67,7 +67,12 @@ final class PlaylistViewModel {
 
     /// Local filter over remaining public-playlist pages while search is active.
     func loadRemainingPagesForSearch(for query: String) async {
-        guard !query.isEmpty, details != nil else { return }
+        guard !query.isEmpty else { return }
+        await loadRemainingPages()
+    }
+
+    func loadRemainingPages() async {
+        guard details != nil else { return }
         searchSequence &+= 1
         let sequence = searchSequence
         isSearchingPages = true

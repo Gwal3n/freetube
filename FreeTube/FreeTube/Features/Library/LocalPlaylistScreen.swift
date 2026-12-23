@@ -262,8 +262,17 @@ struct LocalPlaylistScreen: View {
             .disabled(selectedVideoIDs.isEmpty)
             Button("Done") { finishEditing() }
         } else if let details {
+            PlaylistFilterMenu(
+                sort: $videoSort,
+                filters: $videoFilters,
+                foregroundColor: toolbarForeground
+            ) { customRange = $0 }
             localMoreMenu(details)
         }
+    }
+
+    private var toolbarForeground: Color {
+        showsNavigationTitle || !searchText.isEmpty ? .primary : .white
     }
 
     private func playlistVideoRow(_ video: Video, in details: LocalPlaylistDetails) -> some View {
@@ -413,9 +422,8 @@ struct LocalPlaylistScreen: View {
                 } label: {
                     Label("Add Video", systemImage: "plus")
                 }
+                Divider()
             }
-            playlistFilterMenuContent
-            Divider()
             Button {
                 beginEditing()
             } label: {
@@ -487,81 +495,9 @@ struct LocalPlaylistScreen: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(showsNavigationTitle || !searchText.isEmpty ? Color.primary : Color.white)
+                .foregroundStyle(toolbarForeground)
         }
         .accessibilityLabel("More playlist actions")
-    }
-
-    @ViewBuilder
-    private var playlistFilterMenuContent: some View {
-        Menu {
-            Menu {
-                Picker("Sort videos", selection: $videoSort) {
-                    ForEach(LocalPlaylistVideoSort.allCases) { sort in
-                        Text(sort.title).tag(sort)
-                    }
-                }
-            } label: {
-                FilterMenuLabels.category("Sort by", active: videoSort != .custom)
-            }
-            Divider()
-            Menu {
-                Picker("Watch history", selection: $videoFilters.watch) {
-                    ForEach(SearchVideoFilters.Watch.allCases) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
-            } label: {
-                FilterMenuLabels.category("Watch history", active: videoFilters.watch != .all)
-            }
-            Menu {
-                ForEach(SearchVideoFilters.Uploaded.allCases) { option in
-                    Button {
-                        if option == .custom { customRange = .uploaded }
-                        else { videoFilters.uploaded = option }
-                    } label: {
-                        FilterMenuLabels.option(option.title, selected: videoFilters.uploaded == option)
-                    }
-                }
-            } label: {
-                FilterMenuLabels.category("Upload date", active: videoFilters.uploaded != .anytime)
-            }
-            Menu {
-                ForEach(SearchVideoFilters.Length.allCases) { option in
-                    Button {
-                        if option == .custom { customRange = .length }
-                        else { videoFilters.length = option }
-                    } label: {
-                        FilterMenuLabels.option(option.title, selected: videoFilters.length == option)
-                    }
-                }
-            } label: {
-                FilterMenuLabels.category("Length", active: videoFilters.length != .any)
-            }
-            Menu {
-                ForEach(SearchVideoFilters.Views.allCases) { option in
-                    Button {
-                        if option == .custom { customRange = .views }
-                        else { videoFilters.views = option }
-                    } label: {
-                        FilterMenuLabels.option(option.title, selected: videoFilters.views == option)
-                    }
-                }
-            } label: {
-                FilterMenuLabels.category("Views", active: videoFilters.views != .any)
-            }
-            Divider()
-            Button("Reset Filters") {
-                videoFilters = SearchVideoFilters()
-                videoSort = .custom
-            }
-            .disabled(!videoFilters.isActive && videoSort == .custom)
-        } label: {
-            FilterMenuLabels.category(
-                "Sort and Filter",
-                active: videoFilters.isActive || videoSort != .custom
-            )
-        }
     }
 
     private func restore() async {

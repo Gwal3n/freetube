@@ -54,6 +54,9 @@ struct PlaylistScreen: View {
     @State private var isDetailsExpanded = false
     @State private var showsNavigationTitle = false
     @State private var searchText = ""
+    @State private var videoSort: LocalPlaylistVideoSort = .custom
+    @State private var videoFilters = SearchVideoFilters()
+    @State private var customRange: MediaFilterCustomRange?
     @AppStorage("showHistoryProgressBars") private var showHistoryProgressBars = true
     @AppStorage("incognitoEnabled") private var incognitoEnabled = false
     @AppStorage("incognitoHideWatchProgress") private var incognitoHideWatchProgress = true
@@ -69,6 +72,16 @@ struct PlaylistScreen: View {
     }
 
     private var isSearching: Bool { !searchQuery.isEmpty }
+
+    private var isFilteringResults: Bool { isSearching || videoFilters.isActive }
+
+    private var needsAllPlaylistPages: Bool {
+        isFilteringResults || videoSort != .custom
+    }
+
+    private var remainingPagesTaskID: String {
+        "\(model.details?.playlist.id ?? ""):\(searchQuery):\(needsAllPlaylistPages)"
+    }
 
     /// Keeps the header hidden and the search toolbar styled until the search field fully closes.
     private var hidesHeaderForSearch: Bool { searchFieldIsActive || isSearching }
@@ -89,6 +102,22 @@ struct PlaylistScreen: View {
     }
 
     private var searchablePage: some View {
+        searchableBase
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if model.details != nil {
+                        PlaylistFilterMenu(
+                            sort: $videoSort,
+                            filters: $videoFilters,
+                            includesCustomOrder: false,
+                            foregroundColor: usesSearchNavigationChrome ? .primary : .white
+                        ) { customRange = $0 }
+                    }
+                }
+            }
+    }
+
+    private var searchableBase: some View {
         titledPage
             .searchable(text: $searchText, prompt: "Search playlist")
             .minimizedSearchField()
@@ -111,10 +140,10 @@ struct PlaylistScreen: View {
     }
 
     private var observedPage: some View {
-        noticedPage
+        sheetPage
             .task { await model.load() }
-            .task(id: "\(model.details?.playlist.id ?? ""):\(searchQuery)") {
-                await loadRemainingSearchPages()
+            .task(id: remainingPagesTaskID) {
+                await loadRemainingPlaylistPages()
             }
             .task(id: model.details?.playlist.id) {
                 await refreshSavedState()
@@ -142,6 +171,38 @@ struct PlaylistScreen: View {
                 }
             }
             .animation(reduceMotion ? nil : InterfaceMotion.notice, value: savedNotice)
+    }
+
+    private var sheetPage: some View {
+        noticedPage
+            .sheet(item: $customRange) { range in
+                customRangeSheet(range)
+            }
+    }
+
+    @ViewBuilder
+    private func customRangeSheet(_ range: MediaFilterCustomRange) -> some View {
+        switch range {
+        case .uploaded:
+            SearchDateRangeSheet(range: videoFilters.customUploadedRange) { selected in
+                videoFilters.customUploadedRange = selected
+                videoFilters.uploaded = .custom
+            }
+        case .length:
+            SearchNumericRangeSheet(
+                kind: .duration, range: videoFilters.customLengthRange
+            ) { selected in
+                videoFilters.customLengthRange = selected
+                videoFilters.length = .custom
+            }
+        case .views:
+            SearchNumericRangeSheet(
+                kind: .views, range: videoFilters.customViewsRange
+            ) { selected in
+                videoFilters.customViewsRange = selected
+                videoFilters.views = .custom
+            }
+        }
     }
 
     private var pageContent: some View {
@@ -212,12 +273,13 @@ struct PlaylistScreen: View {
             + (model.details?.videos.map(\.id).joined(separator: ",") ?? "")
     }
 
-    private func loadRemainingSearchPages() async {
-        let query = searchQuery
-        guard !query.isEmpty, model.details != nil else { return }
-        do { try await Task.sleep(for: .milliseconds(400)) }
-        catch { return }
-        await model.loadRemainingPagesForSearch(for: query)
+    private func loadRemainingPlaylistPages() async {
+        guard needsAllPlaylistPages, model.details != nil else { return }
+        if isSearching {
+            do { try await Task.sleep(for: .milliseconds(400)) }
+            catch { return }
+        }
+        await model.loadRemainingPages()
     }
 
     private func refreshSavedState() async {
@@ -235,9 +297,7 @@ struct PlaylistScreen: View {
 
     private func refreshWatchHistory() async {
         let ids = model.details?.videos.map(\.id) ?? []
-        let summary = displaysWatchProgress
-            ? await PersistenceWriter.shared.watchHistorySummary(videoIDs: ids)
-            : WatchHistorySummary()
+        let summary = await PersistenceWriter.shared.watchHistorySummary(videoIDs: ids)
         playbackProgress = summary.progress
         watchStatuses = summary.statuses
     }
@@ -341,8 +401,9 @@ struct PlaylistScreen: View {
 
     private func playAllButton(_ details: PlaylistDetails, playable: Bool) -> some View {
         PlaylistHeaderActionButton(title: "Play", systemImage: "play.fill", style: .primary) {
-            if let first = details.videos.first(where: { !blocklist.blocks($0) }) {
-                player.loadPlaylist(details, startAt: first)
+            let playback = playbackDetails(for: details)
+            if let first = playback.videos.first(where: { !blocklist.blocks($0) }) {
+                player.loadPlaylist(playback, startAt: first)
             }
         }
         .disabled(!playable)
@@ -354,11 +415,20 @@ struct PlaylistScreen: View {
             accessibilityLabel: "Shuffle",
             style: .tonal
         ) {
-            if let first = details.videos.filter({ !blocklist.blocks($0) }).randomElement() {
-                player.loadPlaylist(details, startAt: first, shuffled: true)
+            let playback = playbackDetails(for: details)
+            if let first = playback.videos.filter({ !blocklist.blocks($0) }).randomElement() {
+                player.loadPlaylist(playback, startAt: first, shuffled: true)
             }
         }
         .disabled(!playable)
+    }
+
+    private func playbackDetails(for details: PlaylistDetails) -> PlaylistDetails {
+        PlaylistDetails(
+            playlist: details.playlist,
+            videos: videoSort.ordered(details.videos),
+            continuationToken: details.continuationToken
+        )
     }
 
     private func headerTray(_ details: PlaylistDetails) -> some View {
@@ -489,90 +559,146 @@ struct PlaylistScreen: View {
 
     @ViewBuilder
     private func videosList(_ details: PlaylistDetails) -> some View {
-        let query = searchQuery
-        let videos = (isSearching
-            ? details.videos.filter {
-                $0.title.localizedStandardContains(query) || $0.channelName.localizedStandardContains(query)
-            }
-            : details.videos).filter { !blocklist.blocks($0) }
-        if details.videos.isEmpty && !model.isLoadingMore && !model.canLoadMore && !isSearching {
+        let playback = playbackDetails(for: details)
+        let videos = visibleVideos(in: playback)
+        if details.videos.isEmpty && !model.isLoadingMore && !model.canLoadMore && !isFilteringResults {
             ContentUnavailableView(
                 "No Videos",
                 systemImage: "rectangle.stack"
             )
             .padding(.vertical, 24)
         } else {
-            LazyVStack(spacing: 0) {
-                if isSearching && videos.isEmpty {
-                    if model.isSearchingPages || model.isLoadingMore
-                        || (model.canLoadMore && !model.paginationFailed) {
-                        ProgressView("Searching playlist…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
-                    } else if model.paginationFailed {
-                        ContentUnavailableView(
-                            "Search paused",
-                            systemImage: "wifi.exclamationmark"
-                        )
-                        .padding(.vertical, 24)
+            videosStack(playback: playback, videos: videos)
+        }
+    }
+
+    private func visibleVideos(in playback: PlaylistDetails) -> [Video] {
+        let query = searchQuery
+        let now = Date.now
+        return playback.videos.filter { video in
+            !blocklist.blocks(video)
+                && videoFilters.includes(video, status: watchStatuses[video.id], now: now)
+                && (query.isEmpty
+                    || video.title.localizedStandardContains(query)
+                    || video.channelName.localizedStandardContains(query))
+        }
+    }
+
+    private func videosStack(playback: PlaylistDetails, videos: [Video]) -> some View {
+        LazyVStack(spacing: 0) {
+            if videos.isEmpty && isFilteringResults {
+                emptyFilteredVideosState(query: searchQuery)
+            }
+            ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
+                videoListRow(video, playback: playback, index: index, totalCount: videos.count)
+            }
+            remainingVideosIndicator(hasVideos: !videos.isEmpty)
+            videosPaginationFooter
+        }
+    }
+
+    private func videoListRow(
+        _ video: Video,
+        playback: PlaylistDetails,
+        index: Int,
+        totalCount: Int
+    ) -> some View {
+        VideoRow(
+            video: video,
+            accessory: .actions(offersPlayNext: true),
+            playbackProgress: displaysWatchProgress ? playbackProgress[video.id] : nil,
+            watchStatus: displaysWatchProgress ? watchStatuses[video.id] : nil,
+            onTap: {
+                player.loadPlaylist(playback, startAt: video)
+            }
+        )
+        .padding(.leading, MediaStyle.listRowInsets.leading)
+        .padding(.trailing, MediaStyle.listRowInsets.trailing)
+        .padding(.vertical, MediaStyle.listRowInsets.top)
+        .onAppear {
+            if !needsAllPlaylistPages, index >= totalCount - 5,
+               model.canLoadMore, !model.paginationFailed {
+                Task { await model.loadMore() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func emptyFilteredVideosState(query: String) -> some View {
+        if model.isSearchingPages || model.isLoadingMore
+            || (model.canLoadMore && !model.paginationFailed) {
+            if isSearching {
+                ProgressView("Searching playlist…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+            } else {
+                ProgressView("Filtering playlist…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 32)
+            }
+        } else if model.paginationFailed {
+            ContentUnavailableView(
+                "Search paused",
+                systemImage: "wifi.exclamationmark"
+            )
+            .padding(.vertical, 24)
+        } else if isSearching {
+            ContentUnavailableView.search(text: query)
+                .padding(.vertical, 24)
+        } else {
+            ContentUnavailableView(
+                "No matching videos",
+                systemImage: "line.3.horizontal.decrease"
+            )
+            .padding(.vertical, 24)
+        }
+    }
+
+    @ViewBuilder
+    private func remainingVideosIndicator(hasVideos: Bool) -> some View {
+        if needsAllPlaylistPages && model.isSearchingPages && hasVideos {
+            if isSearching {
+                ProgressView("Searching remaining videos…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+            } else {
+                ProgressView("Loading remaining videos…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var videosPaginationFooter: some View {
+        if (model.canLoadMore || model.isLoadingMore) && !model.isSearchingPages {
+            if isSearching {
+                Text("More playlist videos may contain matches.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            } else if videoFilters.isActive {
+                Text("More playlist videos may match your filters.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            }
+            MediaPaginationFooter(isLoading: model.isLoadingMore, isRetry: model.paginationFailed) {
+                Task {
+                    if needsAllPlaylistPages && model.paginationFailed {
+                        await model.loadRemainingPages()
                     } else {
-                        ContentUnavailableView.search(text: query)
-                            .padding(.vertical, 24)
+                        await model.loadMore()
                     }
                 }
-                ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
-                    VideoRow(
-                        video: video,
-                        accessory: .actions(offersPlayNext: true),
-                        playbackProgress: displaysWatchProgress ? playbackProgress[video.id] : nil,
-                        watchStatus: displaysWatchProgress ? watchStatuses[video.id] : nil,
-                        onTap: {
-                            // Make sure the queue reflects the playlist's order before kicking off
-                            // playback, so "next video" actually means the next playlist entry.
-                            player.loadPlaylist(details, startAt: video)
-                        }
-                    )
-                    .padding(.leading, MediaStyle.listRowInsets.leading)
-                    .padding(.trailing, MediaStyle.listRowInsets.trailing)
-                    .padding(.vertical, MediaStyle.listRowInsets.top)
-                    .onAppear {
-                        // Trigger the next-page fetch when the row 5 from the bottom appears.
-                        // PlaylistService caches the continuation token on the response struct, so
-                        // each `loadMore` advances the cursor for subsequent calls.
-                        if !isSearching, index >= videos.count - 5,
-                           model.canLoadMore, !model.paginationFailed {
-                            Task { await model.loadMore() }
-                        }
-                    }
-                }
-                if isSearching && model.isSearchingPages && !videos.isEmpty {
-                    ProgressView("Searching remaining videos…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
-                if (model.canLoadMore || model.isLoadingMore) && !model.isSearchingPages {
-                    if isSearching {
-                        Text("More playlist videos may contain matches.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 20)
-                            .padding(.top, 12)
-                    }
-                    MediaPaginationFooter(isLoading: model.isLoadingMore, isRetry: model.paginationFailed) {
-                        Task {
-                            if isSearching && model.paginationFailed {
-                                await model.loadRemainingPagesForSearch(for: query)
-                            } else {
-                                await model.loadMore()
-                            }
-                        }
-                    }
-                    .onAppear {
-                        if !isSearching, model.canLoadMore, !model.paginationFailed {
-                            Task { await model.loadMore() }
-                        }
-                    }
+            }
+            .onAppear {
+                if !needsAllPlaylistPages, model.canLoadMore, !model.paginationFailed {
+                    Task { await model.loadMore() }
                 }
             }
         }
