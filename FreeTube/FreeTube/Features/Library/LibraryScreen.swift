@@ -103,8 +103,8 @@ struct LibraryScreen: View {
         let page = await PersistenceWriter.shared.fetchWatchHistory(offset: 0, limit: 100)
         guard !Task.isCancelled, rootIsVisible else { return }
         localHistoryCount = count
-        recentVideos = Array(page.prefix(12))
-        resumableVideos = Array(page.filter { $0.resumableProgress != nil }.prefix(12))
+        recentVideos = page
+        resumableVideos = page.filter { $0.resumableProgress != nil }
     }
 
     private func localPlaylistCountFromStore() async -> Int {
@@ -119,7 +119,8 @@ struct LibraryScreen: View {
     private var shelfEntries: [WatchHistorySnapshot] {
         let source = libraryShelfContent == .continueWatching ? resumableVideos : recentVideos
         return Array(source.filter {
-            !blocklist.blocks(title: $0.title, channelID: $0.channelID, channelName: $0.channelName)
+            !$0.isHiddenFromCarousel
+                && !blocklist.blocks(title: $0.title, channelID: $0.channelID, channelName: $0.channelName)
         }.prefix(max(3, min(recentLibraryVideoCount, 12))))
     }
 
@@ -219,7 +220,7 @@ struct LibraryScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             ListSectionTitle(verbatim: title)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     ForEach(entries) { entry in
                         LibraryVideoShelfCard(
                             entry: entry,

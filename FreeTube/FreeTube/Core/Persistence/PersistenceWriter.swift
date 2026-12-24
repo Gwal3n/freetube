@@ -178,6 +178,7 @@ actor PersistenceWriter {
             existing.playlistID = playlistID
             existing.playlistTitle = playlistTitle
             existing.playlistOriginRaw = playlistOrigin?.rawValue
+            existing.hiddenFromCarousel = false
         } else {
             modelContext.insert(WatchHistoryEntry(
                 videoID: videoID,
@@ -313,7 +314,8 @@ actor PersistenceWriter {
                 duration: $0.duration,
                 playlistID: $0.playlistID,
                 playlistTitle: $0.playlistTitle,
-                playlistOriginRaw: $0.playlistOriginRaw
+                playlistOriginRaw: $0.playlistOriginRaw,
+                hiddenFromCarousel: $0.hiddenFromCarousel
             )
         }
     }
@@ -363,9 +365,20 @@ actor PersistenceWriter {
                 duration: item.duration,
                 playlistID: playlistID,
                 playlistTitle: playlistID == nil ? nil : item.playlistTitle,
-                playlistOriginRaw: playlistID == nil ? nil : item.playlistOriginRaw
+                playlistOriginRaw: playlistID == nil ? nil : item.playlistOriginRaw,
+                hiddenFromCarousel: item.isHiddenFromCarousel
             ))
         }
+        try? modelContext.save()
+        NotificationCenter.default.post(name: .watchHistoryDidChange, object: nil)
+    }
+
+    func setHiddenFromCarousel(videoID: String, hidden: Bool) {
+        let target = videoID
+        let descriptor = FetchDescriptor<WatchHistoryEntry>(predicate: #Predicate { $0.videoID == target })
+        guard let entry = try? modelContext.fetch(descriptor).first,
+              entry.hiddenFromCarousel != hidden else { return }
+        entry.hiddenFromCarousel = hidden
         try? modelContext.save()
         NotificationCenter.default.post(name: .watchHistoryDidChange, object: nil)
     }

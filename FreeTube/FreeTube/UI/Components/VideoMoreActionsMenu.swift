@@ -85,7 +85,7 @@ struct VideoMoreActionsMenu: View {
 }
 
 @available(iOS 17.0, *)
-private struct VideoActionsContent: View {
+struct VideoActionsContent: View {
     let video: Video
     let offersPlay: Bool
     let onPlay: (() -> Void)?

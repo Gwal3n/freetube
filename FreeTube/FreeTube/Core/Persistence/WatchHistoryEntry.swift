@@ -21,6 +21,7 @@ final class WatchHistoryEntry {
     var playlistID: String? = nil
     var playlistTitle: String? = nil
     var playlistOriginRaw: String? = nil
+    var hiddenFromCarousel: Bool = false
 
     init(
         videoID: String,
@@ -33,7 +34,8 @@ final class WatchHistoryEntry {
         duration: TimeInterval = 0,
         playlistID: String? = nil,
         playlistTitle: String? = nil,
-        playlistOriginRaw: String? = nil
+        playlistOriginRaw: String? = nil,
+        hiddenFromCarousel: Bool = false
     ) {
         self.videoID = videoID
         self.title = title
@@ -46,6 +48,7 @@ final class WatchHistoryEntry {
         self.playlistID = playlistID
         self.playlistTitle = playlistTitle
         self.playlistOriginRaw = playlistOriginRaw
+        self.hiddenFromCarousel = hiddenFromCarousel
     }
 }
 
@@ -100,9 +103,14 @@ nonisolated struct WatchHistorySnapshot: Identifiable, Sendable, Codable {
     var playlistID: String? = nil
     var playlistTitle: String? = nil
     var playlistOriginRaw: String? = nil
+    var hiddenFromCarousel: Bool? = nil
 
     var playlistOrigin: PlaylistPlaybackOrigin? {
         playlistOriginRaw.flatMap(PlaylistPlaybackOrigin.init(rawValue:))
+    }
+
+    var isHiddenFromCarousel: Bool {
+        hiddenFromCarousel ?? false
     }
 
     var resumableProgress: Double? {

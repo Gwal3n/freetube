@@ -33,47 +33,51 @@ struct LibraryVideoShelfCard: View {
     }
 
     var body: some View {
-        Button(action: openVideo) {
-            VStack(alignment: .leading, spacing: 6) {
-                VideoThumbnail(
-                    video: video,
-                    size: CGSize(width: 160, height: 90),
-                    progress: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
-                        ? entry.resumableProgress : nil,
-                    watchStatus: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
-                        ? entry.watchStatus : nil
-                )
-                .onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .global)
-                } action: { frame in
-                    launchAnchor.frame = frame
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title)
-                        .appFont(.caption, weight: .medium)
-                        .foregroundStyle(.primary)
-                        .lineLimit(MediaStyle.mediaTitleLineLimit(for: dynamicTypeSize))
-                        .multilineTextAlignment(.leading)
-                    if !entry.channelName.isEmpty {
-                        Text(entry.channelName)
-                            .appFont(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .frame(width: 160, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ResponsiveButtonStyle())
-        .accessibilityLabel("Play \(entry.title)")
-        .videoContextMenu(
+        VideoActionsMenu(
             video: video,
             offersPlayNext: true,
             onPlay: openVideo,
             onMarkComplete: markCompleteAction,
-            onRemoveFromHistory: removeFromHistory
-        )
+            onRemoveFromHistory: removeFromHistory,
+            onRemoveFromCarousel: removeFromCarousel,
+            primaryAction: openVideo
+        ) {
+            cardContent
+                .accessibilityLabel("Play \(entry.title)")
+        }
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VideoThumbnail(
+                video: video,
+                size: CGSize(width: 160, height: 90),
+                progress: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
+                    ? entry.resumableProgress : nil,
+                watchStatus: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
+                    ? entry.watchStatus : nil
+            )
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { frame in
+                launchAnchor.frame = frame
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title)
+                    .appFont(.caption, weight: .medium)
+                    .foregroundStyle(.primary)
+                    .lineLimit(MediaStyle.mediaTitleLineLimit(for: dynamicTypeSize))
+                    .multilineTextAlignment(.leading)
+                if !entry.channelName.isEmpty {
+                    Text(entry.channelName)
+                        .appFont(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(width: 160, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     /// Only an unwatched entry with a known length, and never the playing video.
@@ -102,5 +106,11 @@ struct LibraryVideoShelfCard: View {
 
     private func removeFromHistory() {
         Task { await PersistenceWriter.shared.deleteWatchHistory(videoID: entry.videoID) }
+    }
+
+    private func removeFromCarousel() {
+        Task {
+            await PersistenceWriter.shared.setHiddenFromCarousel(videoID: entry.videoID, hidden: true)
+        }
     }
 }
