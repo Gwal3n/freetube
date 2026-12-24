@@ -25,6 +25,14 @@ struct LibraryScreen: View {
 
     var body: some View {
         List {
+            if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
+                Section {
+                    videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
+                        .listRowInsets(EdgeInsets(top: 20, leading: 0, bottom: 16, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
             localHistorySection
             downloadsSection
         }
@@ -190,10 +198,6 @@ struct LibraryScreen: View {
                 )
             }
             .tint(Color.primary)
-        } header: {
-            if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
-                videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
-            }
         }
     }
 
@@ -214,8 +218,6 @@ struct LibraryScreen: View {
         }
     }
 
-    /// Drawn as the first section's header rather than as a row: grouped rows are masked to the
-    /// section's rounded corners, which clipped the cards scrolling past the row's edges.
     private func videoShelf(_ title: String, entries: [WatchHistorySnapshot]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ListSectionTitle(verbatim: title)
@@ -234,9 +236,6 @@ struct LibraryScreen: View {
             .scrollClipDisabled()
         }
         .textCase(nil)
-        // Zero leading inset puts the title and first card on the grouped cards' edge,
-        // which is also where the large navigation title starts.
-        .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 14, trailing: 0))
     }
 
     /// Builds the "N videos" / "N playlists" subtitle. When the library response hasn't

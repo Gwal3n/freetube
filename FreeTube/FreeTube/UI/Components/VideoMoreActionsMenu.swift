@@ -85,7 +85,7 @@ struct VideoMoreActionsMenu: View {
 }
 
 @available(iOS 17.0, *)
-struct VideoActionsContent: View {
+private struct VideoActionsContent: View {
     let video: Video
     let offersPlay: Bool
     let onPlay: (() -> Void)?
@@ -256,6 +256,7 @@ private struct VideoContextMenuModifier: ViewModifier {
     let onOpenChannel: (() -> Void)?
     let onMarkComplete: (() -> Void)?
     let onRemoveFromHistory: (() -> Void)?
+    let onRemoveFromCarousel: (() -> Void)?
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
@@ -281,11 +282,16 @@ private struct VideoContextMenuModifier: ViewModifier {
                     addToPlaylistVideo: $addToPlaylistVideo,
                     savedMomentsVideo: $savedMomentsVideo
                 )
-                if onMarkComplete != nil || onRemoveFromHistory != nil {
+                if onMarkComplete != nil || onRemoveFromCarousel != nil || onRemoveFromHistory != nil {
                     Divider()
                     if let onMarkComplete {
                         Button(action: onMarkComplete) {
                             Label("Mark as complete", systemImage: "checkmark.circle")
+                        }
+                    }
+                    if let onRemoveFromCarousel {
+                        Button(action: onRemoveFromCarousel) {
+                            Label("Remove from carousel", systemImage: "minus.circle")
                         }
                     }
                     if let onRemoveFromHistory {
@@ -341,7 +347,8 @@ extension View {
         onRemoveFromUpNext: (() -> Void)? = nil,
         onOpenChannel: (() -> Void)? = nil,
         onMarkComplete: (() -> Void)? = nil,
-        onRemoveFromHistory: (() -> Void)? = nil
+        onRemoveFromHistory: (() -> Void)? = nil,
+        onRemoveFromCarousel: (() -> Void)? = nil
     ) -> some View {
         modifier(VideoContextMenuModifier(
             video: video,
@@ -351,7 +358,8 @@ extension View {
             onRemoveFromUpNext: onRemoveFromUpNext,
             onOpenChannel: onOpenChannel,
             onMarkComplete: onMarkComplete,
-            onRemoveFromHistory: onRemoveFromHistory
+            onRemoveFromHistory: onRemoveFromHistory,
+            onRemoveFromCarousel: onRemoveFromCarousel
         ))
     }
 }

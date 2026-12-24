@@ -33,18 +33,19 @@ struct LibraryVideoShelfCard: View {
     }
 
     var body: some View {
-        VideoActionsMenu(
+        Button(action: openVideo) {
+            cardContent
+                .accessibilityLabel("Play \(entry.title)")
+        }
+        .buttonStyle(ResponsiveButtonStyle())
+        .videoContextMenu(
             video: video,
             offersPlayNext: true,
             onPlay: openVideo,
             onMarkComplete: markCompleteAction,
             onRemoveFromHistory: removeFromHistory,
-            onRemoveFromCarousel: removeFromCarousel,
-            primaryAction: openVideo
-        ) {
-            cardContent
-                .accessibilityLabel("Play \(entry.title)")
-        }
+            onRemoveFromCarousel: removeFromCarousel
+        )
     }
 
     private var cardContent: some View {
