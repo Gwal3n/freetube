@@ -26,18 +26,20 @@ struct LibraryScreen: View {
     var body: some View {
         List {
             if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
-                Section {
-                    videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
-                        .listRowInsets(EdgeInsets(top: 20, leading: 0, bottom: 16, trailing: 0))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
+                videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
+                    .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             localHistorySection
             downloadsSection
         }
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemBackground))
+        .pullToRefresh {
+            await loadHistorySummary()
+            localPlaylistCount = await localPlaylistCountFromStore()
+        }
         .navigationTitle("Library")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -71,10 +73,6 @@ struct LibraryScreen: View {
             } else {
                 await loadRootData()
             }
-        }
-        .pullToRefresh {
-            await loadHistorySummary()
-            localPlaylistCount = await localPlaylistCountFromStore()
         }
         .onReceive(NotificationCenter.default.publisher(for: .watchHistoryDidChange)) { _ in
             Task {
@@ -221,19 +219,20 @@ struct LibraryScreen: View {
     private func videoShelf(_ title: String, entries: [WatchHistorySnapshot]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ListSectionTitle(verbatim: title)
+                .padding(.horizontal, 16)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(entries) { entry in
-                        LibraryVideoShelfCard(
+                        CardPlatformHost(width: 160, content: LibraryVideoShelfCard(
                             entry: entry,
                             canMarkComplete: libraryShelfContent == .continueWatching
-                        )
+                        ))
                     }
                 }
+                .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
             .scrollIndicators(.hidden)
-            .scrollClipDisabled()
         }
         .textCase(nil)
     }
