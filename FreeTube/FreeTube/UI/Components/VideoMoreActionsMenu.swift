@@ -257,7 +257,6 @@ private struct VideoContextMenuModifier: ViewModifier {
     let onMarkComplete: (() -> Void)?
     let onRemoveFromHistory: (() -> Void)?
     let onRemoveFromCarousel: (() -> Void)?
-    let usesSourcePreview: Bool
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
@@ -266,24 +265,19 @@ private struct VideoContextMenuModifier: ViewModifier {
     @State private var savedMomentsVideo: Video?
     @State private var downloadModel: PlayerActionsModel?
     @State private var showingDownloadDetails = false
+    @State private var isPreviewPresented = false
 
     func body(content: Content) -> some View {
-        Group {
-            if usesSourcePreview {
-                content
-                    .contextMenu {
-                        menuContent
-                    }
-            } else {
-                content
-                    .contextMenu {
-                        menuContent
-                    } preview: {
-                        VideoContextPreview(video: video, branding: previewBranding)
-                    }
+        content
+            .opacity(isPreviewPresented ? 0 : 1)
+            .contextMenu {
+                menuContent
+            } preview: {
+                VideoContextPreview(video: video, branding: previewBranding)
+                    .onAppear { isPreviewPresented = true }
+                    .onDisappear { isPreviewPresented = false }
             }
-        }
-        .sheet(item: $downloadSheet) { sheet in
+            .sheet(item: $downloadSheet) { sheet in
                 switch sheet {
                 case .share(let url):
                     ActivityShareSheet(activityItems: [url])
@@ -363,8 +357,7 @@ extension View {
         onOpenChannel: (() -> Void)? = nil,
         onMarkComplete: (() -> Void)? = nil,
         onRemoveFromHistory: (() -> Void)? = nil,
-        onRemoveFromCarousel: (() -> Void)? = nil,
-        usesSourcePreview: Bool = false
+        onRemoveFromCarousel: (() -> Void)? = nil
     ) -> some View {
         modifier(VideoContextMenuModifier(
             video: video,
@@ -375,8 +368,7 @@ extension View {
             onOpenChannel: onOpenChannel,
             onMarkComplete: onMarkComplete,
             onRemoveFromHistory: onRemoveFromHistory,
-            onRemoveFromCarousel: onRemoveFromCarousel,
-            usesSourcePreview: usesSourcePreview
+            onRemoveFromCarousel: onRemoveFromCarousel
         ))
     }
 }

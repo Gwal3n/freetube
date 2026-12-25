@@ -44,8 +44,7 @@ struct LibraryVideoShelfCard: View {
             onPlay: openVideo,
             onMarkComplete: markCompleteAction,
             onRemoveFromHistory: removeFromHistory,
-            onRemoveFromCarousel: removeFromCarousel,
-            usesSourcePreview: true
+            onRemoveFromCarousel: removeFromCarousel
         )
     }
 
