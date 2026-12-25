@@ -260,22 +260,21 @@ private struct VideoContextMenuModifier: ViewModifier {
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
+    @Environment(\.cardPlatformPreviewController) private var previewController
     @State private var downloadSheet: DownloadSheet?
     @State private var addToPlaylistVideo: Video?
     @State private var savedMomentsVideo: Video?
     @State private var downloadModel: PlayerActionsModel?
     @State private var showingDownloadDetails = false
-    @State private var isPreviewPresented = false
 
     func body(content: Content) -> some View {
         content
-            .opacity(isPreviewPresented ? 0 : 1)
             .contextMenu {
                 menuContent
             } preview: {
                 VideoContextPreview(video: video, branding: previewBranding)
-                    .onAppear { isPreviewPresented = true }
-                    .onDisappear { isPreviewPresented = false }
+                    .onAppear { previewController?.setSourceHidden(true) }
+                    .onDisappear { previewController?.setSourceHidden(false) }
             }
             .sheet(item: $downloadSheet) { sheet in
                 switch sheet {

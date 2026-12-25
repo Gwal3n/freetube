@@ -221,7 +221,7 @@ struct LibraryScreen: View {
             ListSectionTitle(verbatim: title)
                 .padding(.horizontal, 16)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     ForEach(entries) { entry in
                         CardPlatformHost(width: 160, content: LibraryVideoShelfCard(
                             entry: entry,

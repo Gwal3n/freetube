@@ -22,12 +22,14 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
     final class Coordinator {
         var host: UIHostingController<AnyView>?
         weak var parent: UIViewController?
+        let previewController = CardPlatformPreviewController()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UIView {
-        let host = UIHostingController(rootView: configuredContent)
+        let coordinator = context.coordinator
+        let host = UIHostingController(rootView: configuredContent(previewController: coordinator.previewController))
         host.view.backgroundColor = .clear
         host.safeAreaRegions = []
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -41,15 +43,18 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
             host.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             host.view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
-        context.coordinator.host = host
+        coordinator.host = host
+        coordinator.previewController.hostView = container
         container.onMoveToWindow = { [weak container] in
-            Self.attach(host: host, from: container, coordinator: context.coordinator)
+            Self.attach(host: host, from: container, coordinator: coordinator)
         }
         return container
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.host?.rootView = configuredContent
+        context.coordinator.host?.rootView = configuredContent(
+            previewController: context.coordinator.previewController
+        )
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
@@ -59,6 +64,7 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
         host.removeFromParent()
         coordinator.host = nil
         coordinator.parent = nil
+        coordinator.previewController.hostView = nil
     }
 
     func sizeThatFits(
@@ -75,7 +81,9 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
         return CGSize(width: width, height: max(1, (measured.height * scale).rounded(.up) / scale))
     }
 
-    private var configuredContent: AnyView {
+    private func configuredContent(
+        previewController: CardPlatformPreviewController
+    ) -> AnyView {
         AnyView(
             content
                 .environment(player)
@@ -85,6 +93,7 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.layoutDirection, layoutDirection)
+                .environment(\.cardPlatformPreviewController, previewController)
         )
     }
 
