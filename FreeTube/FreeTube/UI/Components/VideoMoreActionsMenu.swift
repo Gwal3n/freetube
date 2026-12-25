@@ -257,6 +257,7 @@ private struct VideoContextMenuModifier: ViewModifier {
     let onMarkComplete: (() -> Void)?
     let onRemoveFromHistory: (() -> Void)?
     let onRemoveFromCarousel: (() -> Void)?
+    let usesSourcePreview: Bool
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
@@ -267,43 +268,22 @@ private struct VideoContextMenuModifier: ViewModifier {
     @State private var showingDownloadDetails = false
 
     func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                VideoActionsContent(
-                    video: video,
-                    offersPlay: true,
-                    onPlay: onPlay,
-                    offersPlayNext: offersPlayNext,
-                    onRemoveFromUpNext: onRemoveFromUpNext,
-                    onOpenChannel: onOpenChannel,
-                    onDownload: startDownload,
-                    onShowDownloadDetails: { showingDownloadDetails = true },
-                    downloadSheet: $downloadSheet,
-                    addToPlaylistVideo: $addToPlaylistVideo,
-                    savedMomentsVideo: $savedMomentsVideo
-                )
-                if onMarkComplete != nil || onRemoveFromCarousel != nil || onRemoveFromHistory != nil {
-                    Divider()
-                    if let onMarkComplete {
-                        Button(action: onMarkComplete) {
-                            Label("Mark as complete", systemImage: "checkmark.circle")
-                        }
+        Group {
+            if usesSourcePreview {
+                content
+                    .contextMenu {
+                        menuContent
                     }
-                    if let onRemoveFromCarousel {
-                        Button(action: onRemoveFromCarousel) {
-                            Label("Remove from carousel", systemImage: "minus.circle")
-                        }
+            } else {
+                content
+                    .contextMenu {
+                        menuContent
+                    } preview: {
+                        VideoContextPreview(video: video, branding: previewBranding)
                     }
-                    if let onRemoveFromHistory {
-                        Button(role: .destructive, action: onRemoveFromHistory) {
-                            Label("Remove from history", systemImage: "trash")
-                        }
-                    }
-                }
-            } preview: {
-                VideoContextPreview(video: video, branding: previewBranding)
             }
-            .sheet(item: $downloadSheet) { sheet in
+        }
+        .sheet(item: $downloadSheet) { sheet in
                 switch sheet {
                 case .share(let url):
                     ActivityShareSheet(activityItems: [url])
@@ -330,6 +310,41 @@ private struct VideoContextMenuModifier: ViewModifier {
             }
     }
 
+    @ViewBuilder
+    private var menuContent: some View {
+        VideoActionsContent(
+            video: video,
+            offersPlay: true,
+            onPlay: onPlay,
+            offersPlayNext: offersPlayNext,
+            onRemoveFromUpNext: onRemoveFromUpNext,
+            onOpenChannel: onOpenChannel,
+            onDownload: startDownload,
+            onShowDownloadDetails: { showingDownloadDetails = true },
+            downloadSheet: $downloadSheet,
+            addToPlaylistVideo: $addToPlaylistVideo,
+            savedMomentsVideo: $savedMomentsVideo
+        )
+        if onMarkComplete != nil || onRemoveFromCarousel != nil || onRemoveFromHistory != nil {
+            Divider()
+            if let onMarkComplete {
+                Button(action: onMarkComplete) {
+                    Label("Mark as complete", systemImage: "checkmark.circle")
+                }
+            }
+            if let onRemoveFromCarousel {
+                Button(action: onRemoveFromCarousel) {
+                    Label("Remove from carousel", systemImage: "minus.circle")
+                }
+            }
+            if let onRemoveFromHistory {
+                Button(role: .destructive, action: onRemoveFromHistory) {
+                    Label("Remove from history", systemImage: "trash")
+                }
+            }
+        }
+    }
+
     private func startDownload(_ quality: VideoQuality) {
         let model = downloadModel ?? PlayerActionsModel()
         downloadModel = model
@@ -348,7 +363,8 @@ extension View {
         onOpenChannel: (() -> Void)? = nil,
         onMarkComplete: (() -> Void)? = nil,
         onRemoveFromHistory: (() -> Void)? = nil,
-        onRemoveFromCarousel: (() -> Void)? = nil
+        onRemoveFromCarousel: (() -> Void)? = nil,
+        usesSourcePreview: Bool = false
     ) -> some View {
         modifier(VideoContextMenuModifier(
             video: video,
@@ -359,7 +375,8 @@ extension View {
             onOpenChannel: onOpenChannel,
             onMarkComplete: onMarkComplete,
             onRemoveFromHistory: onRemoveFromHistory,
-            onRemoveFromCarousel: onRemoveFromCarousel
+            onRemoveFromCarousel: onRemoveFromCarousel,
+            usesSourcePreview: usesSourcePreview
         ))
     }
 }
