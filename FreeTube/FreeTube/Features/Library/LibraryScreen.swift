@@ -26,7 +26,7 @@ struct LibraryScreen: View {
     var body: some View {
         List {
             if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
-                ShelfPlatformHost(content: videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries))
+                videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
                     .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)

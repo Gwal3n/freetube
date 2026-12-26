@@ -33,20 +33,24 @@ struct LibraryVideoShelfCard: View {
     }
 
     var body: some View {
-        Button(action: openVideo) {
-            cardContent
-                .accessibilityLabel("Play \(entry.title)")
+        ZStack(alignment: .bottomTrailing) {
+            Button(action: openVideo) {
+                cardContent
+                    .accessibilityLabel("Play \(entry.title)")
+            }
+            .buttonStyle(ResponsiveButtonStyle())
+
+            VideoMoreActionsMenu(
+                video: video,
+                offersPlay: true,
+                onPlay: openVideo,
+                offersPlayNext: true,
+                onMarkComplete: markCompleteAction,
+                onRemoveFromHistory: removeFromHistory,
+                onRemoveFromCarousel: removeFromCarousel,
+                verticalDots: true
+            )
         }
-        .buttonStyle(ResponsiveButtonStyle())
-        .videoContextMenu(
-            video: video,
-            offersPlayNext: true,
-            onPlay: openVideo,
-            onMarkComplete: markCompleteAction,
-            onRemoveFromHistory: removeFromHistory,
-            onRemoveFromCarousel: removeFromCarousel,
-            usesSourcePreview: true
-        )
     }
 
     private var cardContent: some View {
@@ -77,6 +81,7 @@ struct LibraryVideoShelfCard: View {
                         .lineLimit(1)
                 }
             }
+            .padding(.trailing, 32)
         }
         .frame(width: 160, alignment: .leading)
         .contentShape(Rectangle())
