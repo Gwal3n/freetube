@@ -14,6 +14,7 @@ struct VideoMoreActionsMenu: View {
     var onMarkComplete: (() -> Void)? = nil
     var onRemoveFromHistory: (() -> Void)? = nil
     var onRemoveFromCarousel: (() -> Void)? = nil
+    var pinsIconToTopTrailing = false
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
@@ -32,7 +33,8 @@ struct VideoMoreActionsMenu: View {
         onOpenChannel: (() -> Void)? = nil,
         onMarkComplete: (() -> Void)? = nil,
         onRemoveFromHistory: (() -> Void)? = nil,
-        onRemoveFromCarousel: (() -> Void)? = nil
+        onRemoveFromCarousel: (() -> Void)? = nil,
+        pinsIconToTopTrailing: Bool = false
     ) {
         self.video = video
         self.offersPlay = offersPlay
@@ -43,6 +45,7 @@ struct VideoMoreActionsMenu: View {
         self.onMarkComplete = onMarkComplete
         self.onRemoveFromHistory = onRemoveFromHistory
         self.onRemoveFromCarousel = onRemoveFromCarousel
+        self.pinsIconToTopTrailing = pinsIconToTopTrailing
     }
 
     var body: some View {
@@ -65,7 +68,12 @@ struct VideoMoreActionsMenu: View {
             Image(systemName: "ellipsis")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
+                .padding(.trailing, pinsIconToTopTrailing ? 2 : 0)
+                .frame(
+                    width: pinsIconToTopTrailing ? 30 : MediaStyle.actionSize,
+                    height: MediaStyle.actionSize,
+                    alignment: pinsIconToTopTrailing ? .topTrailing : .center
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

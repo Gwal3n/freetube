@@ -55,7 +55,8 @@ struct LibraryVideoShelfCard: View {
                     offersPlayNext: true,
                     onMarkComplete: markCompleteAction,
                     onRemoveFromHistory: removeFromHistory,
-                    onRemoveFromCarousel: removeFromCarousel
+                    onRemoveFromCarousel: removeFromCarousel,
+                    pinsIconToTopTrailing: true
                 )
             }
         }
