@@ -260,7 +260,6 @@ private struct VideoContextMenuModifier: ViewModifier {
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
-    @Environment(\.cardPlatformPreviewController) private var previewController
     @State private var downloadSheet: DownloadSheet?
     @State private var addToPlaylistVideo: Video?
     @State private var savedMomentsVideo: Video?
@@ -273,8 +272,6 @@ private struct VideoContextMenuModifier: ViewModifier {
                 menuContent
             } preview: {
                 VideoContextPreview(video: video, branding: previewBranding)
-                    .onAppear { previewController?.setSourceHidden(true) }
-                    .onDisappear { previewController?.setSourceHidden(false) }
             }
             .sheet(item: $downloadSheet) { sheet in
                 switch sheet {

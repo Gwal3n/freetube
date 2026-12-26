@@ -26,7 +26,7 @@ struct LibraryScreen: View {
     var body: some View {
         List {
             if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
-                videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
+                ShelfPlatformHost(content: videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries))
                     .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -223,10 +223,10 @@ struct LibraryScreen: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(entries) { entry in
-                        CardPlatformHost(width: 160, content: LibraryVideoShelfCard(
+                        LibraryVideoShelfCard(
                             entry: entry,
                             canMarkComplete: libraryShelfContent == .continueWatching
-                        ))
+                        )
                     }
                 }
                 .padding(.horizontal, 16)

@@ -2,10 +2,10 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// Hosts one carousel card in its own view. Cards that share a scroll container's platform view
-/// also share its context-menu interaction, which lifts the whole shelf and previews its first card.
+/// Hosts the Library shelf in its own view so each card keeps its own context menu instead of the
+/// List row lifting the whole shelf and previewing its first card.
 @available(iOS 17.0, *)
-struct CardPlatformHost<Content: View>: UIViewRepresentable {
+struct ShelfPlatformHost<Content: View>: UIViewRepresentable {
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
     @Environment(\.modelContext) private var modelContext
@@ -15,26 +15,24 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
 
-    let width: CGFloat
     let content: Content
 
     @MainActor
     final class Coordinator {
         var host: UIHostingController<AnyView>?
         weak var parent: UIViewController?
-        let previewController = CardPlatformPreviewController()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UIView {
         let coordinator = context.coordinator
-        let host = UIHostingController(rootView: configuredContent(previewController: coordinator.previewController))
+        let host = UIHostingController(rootView: configuredContent)
         host.view.backgroundColor = .clear
         host.safeAreaRegions = []
         host.view.translatesAutoresizingMaskIntoConstraints = false
 
-        let container = CardHostContainer()
+        let container = ShelfHostContainer()
         container.backgroundColor = .clear
         container.addSubview(host.view)
         NSLayoutConstraint.activate([
@@ -44,7 +42,6 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
             host.view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
         coordinator.host = host
-        coordinator.previewController.hostView = container
         container.onMoveToWindow = { [weak container] in
             Self.attach(host: host, from: container, coordinator: coordinator)
         }
@@ -52,9 +49,7 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.host?.rootView = configuredContent(
-            previewController: context.coordinator.previewController
-        )
+        context.coordinator.host?.rootView = configuredContent
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
@@ -64,7 +59,6 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
         host.removeFromParent()
         coordinator.host = nil
         coordinator.parent = nil
-        coordinator.previewController.hostView = nil
     }
 
     func sizeThatFits(
@@ -72,7 +66,9 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
         uiView: UIView,
         context: Context
     ) -> CGSize? {
-        guard let host = context.coordinator.host, width > 0 else { return nil }
+        guard let host = context.coordinator.host else { return nil }
+        let width = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? uiView.bounds.width
+        guard width > 0 else { return nil }
         let measured = host.sizeThatFits(
             in: CGSize(width: width, height: .greatestFiniteMagnitude)
         )
@@ -81,9 +77,7 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
         return CGSize(width: width, height: max(1, (measured.height * scale).rounded(.up) / scale))
     }
 
-    private func configuredContent(
-        previewController: CardPlatformPreviewController
-    ) -> AnyView {
+    private var configuredContent: AnyView {
         AnyView(
             content
                 .environment(player)
@@ -93,7 +87,6 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
                 .environment(\.dynamicTypeSize, dynamicTypeSize)
                 .environment(\.colorScheme, colorScheme)
                 .environment(\.layoutDirection, layoutDirection)
-                .environment(\.cardPlatformPreviewController, previewController)
         )
     }
 
@@ -120,7 +113,7 @@ struct CardPlatformHost<Content: View>: UIViewRepresentable {
 }
 
 @available(iOS 17.0, *)
-private final class CardHostContainer: UIView {
+private final class ShelfHostContainer: UIView {
     var onMoveToWindow: (() -> Void)?
 
     override func didMoveToWindow() {
