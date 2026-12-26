@@ -90,7 +90,7 @@ struct PlayerQueueVideoRow: View {
         showsRemoveButton: Bool
     ) -> some View {
         let thumbnailSize = rowThumbnailSize
-        return HStack(spacing: 0) {
+        return HStack(alignment: showsFeedMetadata ? .top : .center, spacing: 0) {
             if canOpenUpNextChannel(for: video) {
                 linkedHorizontalContent(
                     video, branding: branding, thumbnailSize: thumbnailSize,
@@ -100,14 +100,18 @@ struct PlayerQueueVideoRow: View {
                 Button {
                     playQueueVideo(video, onPlay: onPlay)
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(alignment: showsFeedMetadata ? .top : .center, spacing: 12) {
                         compactThumbnail(video, branding: branding, size: thumbnailSize)
                         metadataColumn(
                             video, branding: branding, onPlay: onPlay,
                             linksChannel: false, insideButton: true
                         )
                     }
-                    .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: rowHeight,
+                        alignment: showsFeedMetadata ? .topLeading : .leading
+                    )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsiveButtonStyle())
@@ -130,6 +134,7 @@ struct PlayerQueueVideoRow: View {
                 offersPlayNext: true,
                 onRemoveFromUpNext: showsRemoveButton ? nil : onRemove
             )
+            .offset(y: showsFeedMetadata ? -13 : 0)
         }
         .overlay(alignment: .topLeading) {
             if branding.hasReplacement(for: video) {
@@ -146,7 +151,7 @@ struct PlayerQueueVideoRow: View {
         rowHeight: CGFloat,
         onPlay: (() -> Void)?
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(alignment: showsFeedMetadata ? .top : .center, spacing: 12) {
             Button {
                 playQueueVideo(video, onPlay: onPlay)
             } label: {
@@ -160,7 +165,11 @@ struct PlayerQueueVideoRow: View {
                 linksChannel: true, insideButton: false
             )
         }
-        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: rowHeight,
+            alignment: showsFeedMetadata ? .topLeading : .leading
+        )
     }
 
     private func compactThumbnail(
@@ -274,6 +283,7 @@ struct PlayerQueueVideoRow: View {
                     insideButton: false
                 )
                 VideoMoreActionsMenu(video: video, offersPlayNext: true, onRemoveFromUpNext: onRemove)
+                    .offset(y: -13)
             }
         }
         .frame(height: rowHeight, alignment: .top)
@@ -288,7 +298,7 @@ struct PlayerQueueVideoRow: View {
         insideButton: Bool
     ) -> some View {
         if showsFeedMetadata {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 if insideButton {
                     feedTitle(video, branding: branding)
                     passiveChannelName(for: video)
