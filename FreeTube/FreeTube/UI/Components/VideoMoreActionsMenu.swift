@@ -69,6 +69,7 @@ struct VideoMoreActionsMenu: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.trailing, pinsIconToTopTrailing ? 2 : 0)
+                .padding(.top, pinsIconToTopTrailing ? 5 : 0)
                 .frame(
                     width: pinsIconToTopTrailing ? 30 : MediaStyle.actionSize,
                     height: MediaStyle.actionSize,
