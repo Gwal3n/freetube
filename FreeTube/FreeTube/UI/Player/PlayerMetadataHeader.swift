@@ -104,7 +104,6 @@ struct PlayerMetadataHeader<Actions: View>: View {
 
                 HStack(alignment: .center, spacing: 8) {
                     channelControl
-                    Spacer(minLength: 4)
                     actions
                 }
             }
@@ -171,32 +170,35 @@ struct PlayerMetadataHeader<Actions: View>: View {
 
     @ViewBuilder
     private var channelControl: some View {
-        HStack(alignment: .center, spacing: 12) {
+        Group {
             if canOpenChannel {
-                Button(action: onOpenChannel) { channelAvatar }
-                    .buttonStyle(ResponsiveButtonStyle())
-                    .accessibilityHidden(true)
+                Button(action: onOpenChannel) {
+                    channelContent
+                }
+                .buttonStyle(ResponsiveButtonStyle())
+                .accessibilityLabel("Open channel, \(video.channelName)")
             } else {
-                channelAvatar
-                    .accessibilityHidden(true)
+                channelContent
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: Self.avatarSize)
+        .task(id: video.channelID) {
+            guard canOpenChannel, !video.channelID.hasPrefix("fetch-") else { return }
+            await metadata.loadIfNeeded(for: channelSeed)
+        }
+    }
+
+    private var channelContent: some View {
+        HStack(alignment: .center, spacing: 12) {
+            channelAvatar
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                if canOpenChannel {
-                    Button(action: onOpenChannel) {
-                        Text(video.channelName)
-                            .appFont(.subheadline, weight: .medium)
-                            .lineLimit(1)
-                            .multilineTextAlignment(.leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ResponsiveButtonStyle())
-                    .accessibilityLabel("Open channel, \(video.channelName)")
-                } else {
-                    Text(video.channelName)
-                        .appFont(.subheadline, weight: .medium)
-                        .lineLimit(1)
-                }
+                Text(video.channelName)
+                    .appFont(.subheadline, weight: .medium)
+                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
 
                 if let subscriberText {
                     Text(verbatim: subscriberText)
@@ -207,11 +209,8 @@ struct PlayerMetadataHeader<Actions: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: Self.avatarSize)
-        .task(id: video.channelID) {
-            guard canOpenChannel, !video.channelID.hasPrefix("fetch-") else { return }
-            await metadata.loadIfNeeded(for: channelSeed)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var channelSeed: Channel {
