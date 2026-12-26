@@ -81,7 +81,7 @@ struct LibraryVideoShelfCard: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.trailing, 32)
+            .padding(.trailing, 24)
         }
         .frame(width: 160, alignment: .leading)
         .contentShape(Rectangle())

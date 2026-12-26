@@ -65,12 +65,25 @@ struct VideoMoreActionsMenu: View {
             )
             extraActions
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(verticalDots ? 90 : 0))
-                .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
+            if verticalDots {
+                VStack(spacing: 2) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        Circle()
+                            .fill(Color.secondary)
+                            .frame(width: 3, height: 3)
+                    }
+                }
+                .padding(.trailing, 4)
+                .padding(.bottom, 4)
+                .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize, alignment: .bottomTrailing)
                 .contentShape(Rectangle())
+            } else {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More video actions")
