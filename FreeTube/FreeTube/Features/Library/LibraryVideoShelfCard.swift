@@ -40,7 +40,7 @@ struct LibraryVideoShelfCard: View {
             .buttonStyle(ResponsiveButtonStyle())
             .accessibilityLabel("Play \(entry.title)")
 
-            HStack(alignment: .bottom, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 Button(action: openVideo) {
                     textContent
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -55,8 +55,7 @@ struct LibraryVideoShelfCard: View {
                     offersPlayNext: true,
                     onMarkComplete: markCompleteAction,
                     onRemoveFromHistory: removeFromHistory,
-                    onRemoveFromCarousel: removeFromCarousel,
-                    verticalDots: true
+                    onRemoveFromCarousel: removeFromCarousel
                 )
             }
         }

@@ -14,7 +14,6 @@ struct VideoMoreActionsMenu: View {
     var onMarkComplete: (() -> Void)? = nil
     var onRemoveFromHistory: (() -> Void)? = nil
     var onRemoveFromCarousel: (() -> Void)? = nil
-    var verticalDots = false
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
@@ -33,8 +32,7 @@ struct VideoMoreActionsMenu: View {
         onOpenChannel: (() -> Void)? = nil,
         onMarkComplete: (() -> Void)? = nil,
         onRemoveFromHistory: (() -> Void)? = nil,
-        onRemoveFromCarousel: (() -> Void)? = nil,
-        verticalDots: Bool = false
+        onRemoveFromCarousel: (() -> Void)? = nil
     ) {
         self.video = video
         self.offersPlay = offersPlay
@@ -45,7 +43,6 @@ struct VideoMoreActionsMenu: View {
         self.onMarkComplete = onMarkComplete
         self.onRemoveFromHistory = onRemoveFromHistory
         self.onRemoveFromCarousel = onRemoveFromCarousel
-        self.verticalDots = verticalDots
     }
 
     var body: some View {
@@ -65,25 +62,11 @@ struct VideoMoreActionsMenu: View {
             )
             extraActions
         } label: {
-            if verticalDots {
-                VStack(spacing: 2) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        Circle()
-                            .fill(Color.secondary)
-                            .frame(width: 3, height: 3)
-                    }
-                }
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
-                .frame(width: 32, height: MediaStyle.actionSize, alignment: .bottomTrailing)
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
                 .contentShape(Rectangle())
-            } else {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
-                    .contentShape(Rectangle())
-            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More video actions")
