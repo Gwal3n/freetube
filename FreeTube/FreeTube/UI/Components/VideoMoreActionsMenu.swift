@@ -257,6 +257,7 @@ private struct VideoContextMenuModifier: ViewModifier {
     let onMarkComplete: (() -> Void)?
     let onRemoveFromHistory: (() -> Void)?
     let onRemoveFromCarousel: (() -> Void)?
+    let usesSourcePreview: Bool
 
     @Environment(PlayerStateManager.self) private var player
     @Environment(AppErrorPresenter.self) private var errorPresenter
@@ -267,12 +268,20 @@ private struct VideoContextMenuModifier: ViewModifier {
     @State private var showingDownloadDetails = false
 
     func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                menuContent
-            } preview: {
-                VideoContextPreview(video: video, branding: previewBranding)
+        Group {
+            if usesSourcePreview {
+                content.contextMenu {
+                    menuContent
+                }
+            } else {
+                content
+                    .contextMenu {
+                        menuContent
+                    } preview: {
+                        VideoContextPreview(video: video, branding: previewBranding)
+                    }
             }
+        }
             .sheet(item: $downloadSheet) { sheet in
                 switch sheet {
                 case .share(let url):
@@ -353,7 +362,8 @@ extension View {
         onOpenChannel: (() -> Void)? = nil,
         onMarkComplete: (() -> Void)? = nil,
         onRemoveFromHistory: (() -> Void)? = nil,
-        onRemoveFromCarousel: (() -> Void)? = nil
+        onRemoveFromCarousel: (() -> Void)? = nil,
+        usesSourcePreview: Bool = false
     ) -> some View {
         modifier(VideoContextMenuModifier(
             video: video,
@@ -364,7 +374,8 @@ extension View {
             onOpenChannel: onOpenChannel,
             onMarkComplete: onMarkComplete,
             onRemoveFromHistory: onRemoveFromHistory,
-            onRemoveFromCarousel: onRemoveFromCarousel
+            onRemoveFromCarousel: onRemoveFromCarousel,
+            usesSourcePreview: usesSourcePreview
         ))
     }
 }
