@@ -75,7 +75,7 @@ struct VideoMoreActionsMenu: View {
                 }
                 .padding(.trailing, 4)
                 .padding(.bottom, 4)
-                .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize, alignment: .bottomTrailing)
+                .frame(width: 32, height: MediaStyle.actionSize, alignment: .bottomTrailing)
                 .contentShape(Rectangle())
             } else {
                 Image(systemName: "ellipsis")

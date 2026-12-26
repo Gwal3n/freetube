@@ -33,58 +33,66 @@ struct LibraryVideoShelfCard: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        VStack(alignment: .leading, spacing: 6) {
             Button(action: openVideo) {
-                cardContent
-                    .accessibilityLabel("Play \(entry.title)")
+                thumbnail
             }
             .buttonStyle(ResponsiveButtonStyle())
+            .accessibilityLabel("Play \(entry.title)")
 
-            VideoMoreActionsMenu(
-                video: video,
-                offersPlay: true,
-                onPlay: openVideo,
-                offersPlayNext: true,
-                onMarkComplete: markCompleteAction,
-                onRemoveFromHistory: removeFromHistory,
-                onRemoveFromCarousel: removeFromCarousel,
-                verticalDots: true
-            )
+            HStack(alignment: .bottom, spacing: 0) {
+                Button(action: openVideo) {
+                    textContent
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ResponsiveButtonStyle())
+
+                VideoMoreActionsMenu(
+                    video: video,
+                    offersPlay: true,
+                    onPlay: openVideo,
+                    offersPlayNext: true,
+                    onMarkComplete: markCompleteAction,
+                    onRemoveFromHistory: removeFromHistory,
+                    onRemoveFromCarousel: removeFromCarousel,
+                    verticalDots: true
+                )
+            }
+        }
+        .frame(width: 160, alignment: .leading)
+    }
+
+    private var thumbnail: some View {
+        VideoThumbnail(
+            video: video,
+            size: CGSize(width: 160, height: 90),
+            progress: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
+                ? entry.resumableProgress : nil,
+            watchStatus: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
+                ? entry.watchStatus : nil
+        )
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { frame in
+            launchAnchor.frame = frame
         }
     }
 
-    private var cardContent: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VideoThumbnail(
-                video: video,
-                size: CGSize(width: 160, height: 90),
-                progress: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
-                    ? entry.resumableProgress : nil,
-                watchStatus: showHistoryProgressBars && !(incognitoEnabled && incognitoHideWatchProgress)
-                    ? entry.watchStatus : nil
-            )
-            .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .global)
-            } action: { frame in
-                launchAnchor.frame = frame
+    private var textContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entry.title)
+                .appFont(.caption, weight: .medium)
+                .foregroundStyle(.primary)
+                .lineLimit(MediaStyle.mediaTitleLineLimit(for: dynamicTypeSize))
+                .multilineTextAlignment(.leading)
+            if !entry.channelName.isEmpty {
+                Text(entry.channelName)
+                    .appFont(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title)
-                    .appFont(.caption, weight: .medium)
-                    .foregroundStyle(.primary)
-                    .lineLimit(MediaStyle.mediaTitleLineLimit(for: dynamicTypeSize))
-                    .multilineTextAlignment(.leading)
-                if !entry.channelName.isEmpty {
-                    Text(entry.channelName)
-                        .appFont(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.trailing, 24)
         }
-        .frame(width: 160, alignment: .leading)
-        .contentShape(Rectangle())
     }
 
     /// Only an unwatched entry with a known length, and never the playing video.
