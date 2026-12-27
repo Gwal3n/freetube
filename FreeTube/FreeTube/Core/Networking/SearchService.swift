@@ -47,12 +47,14 @@ extension SearchServicing {
 }
 
 /// Wraps `SearchResponse` (+Continuation) and `AutoCompletionResponse`.
-final class SearchService: SearchServicing {
+final class SearchService: SearchServicing, ChannelSearchServicing {
     private let client: YouTubeKitClient
+    private let browseSession: URLSession
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "SearchService")
 
-    nonisolated init(client: YouTubeKitClient = .shared) {
+    nonisolated init(client: YouTubeKitClient = .shared, browseSession: URLSession? = nil) {
         self.client = client
+        self.browseSession = browseSession ?? AnonymousURLSession.make()
     }
 
     func search(query: String, params: String? = nil) async throws -> SearchResult {
@@ -114,6 +116,113 @@ final class SearchService: SearchServicing {
         } catch {
             throw YouTubeServiceError.network(error)
         }
+    }
+
+    // MARK: - Channel search
+
+    func searchChannel(channelID: String, query: String) async throws -> SearchResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return SearchResult(items: [], continuationToken: nil) }
+        let payload: [String: Any] = [
+            "context": Self.browseContext(),
+            "browseId": channelID,
+            "params": SearchParamsEncoder.channelSearchParams,
+            "query": trimmed
+        ]
+        var page = try await sendChannelBrowse(payload: payload, channelID: channelID, kind: "initial")
+        if page.videos.isEmpty, let reloadToken = page.reloadToken {
+            let continuationPayload: [String: Any] = [
+                "context": Self.browseContext(),
+                "continuation": reloadToken
+            ]
+            page = try await sendChannelBrowse(payload: continuationPayload, channelID: channelID, kind: "reload")
+        }
+        log.info(
+            "Channel search \(channelID, privacy: .public) results=\(page.videos.count, privacy: .public) continuation=\(page.continuation != nil, privacy: .public)"
+        )
+        return SearchResult(
+            items: page.videos.map { .video($0) },
+            continuationToken: page.continuation
+        )
+    }
+
+    func fetchMoreChannelSearch(channelID: String, continuation: String) async throws -> SearchResult {
+        let payload: [String: Any] = [
+            "context": Self.browseContext(),
+            "continuation": continuation
+        ]
+        let page = try await sendChannelBrowse(payload: payload, channelID: channelID, kind: "continuation")
+        log.info(
+            "Channel search continuation \(channelID, privacy: .public) results=\(page.videos.count, privacy: .public) continuation=\(page.continuation != nil, privacy: .public)"
+        )
+        return SearchResult(
+            items: page.videos.map { .video($0) },
+            continuationToken: page.continuation
+        )
+    }
+
+    private func sendChannelBrowse(
+        payload: [String: Any],
+        channelID: String,
+        kind: String
+    ) async throws -> ChannelSearchPage {
+        guard let url = URL(string: "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false") else {
+            throw YouTubeServiceError.network(NSError(domain: "SearchService", code: -1))
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.2 Safari/605.1.15",
+            forHTTPHeaderField: "User-Agent"
+        )
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        } catch {
+            throw YouTubeServiceError.decoding(error)
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await browseSession.data(for: request)
+        } catch {
+            throw YouTubeServiceError.network(error)
+        }
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw YouTubeServiceError.network(NSError(domain: "SearchService", code: http.statusCode))
+        }
+        let root: Any
+        do {
+            root = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw YouTubeServiceError.decoding(error)
+        }
+        return ChannelSearchPageDecoder.decode(root: root, channelID: channelID)
+    }
+
+    private static func browseContext() -> [String: Any] {
+        [
+            "client": [
+                "hl": "en",
+                "gl": "US",
+                "clientName": "WEB",
+                "clientVersion": "2.20260213.01.00",
+                "deviceMake": "Apple",
+                "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.2 Safari/605.1.15,gzip(gfe)",
+                "osName": "Macintosh",
+                "osVersion": "10_15_7",
+                "platform": "DESKTOP",
+                "clientFormFactor": "UNKNOWN_INPUT_FORM_FACTOR",
+                "browserName": "Safari",
+                "browserVersion": "16.2"
+            ],
+            "user": ["lockedSafetyMode": false],
+            "request": ["useSsl": true]
+        ]
     }
 
     private func mapResults(_ results: [any YTSearchResult], continuation: String?) -> SearchResult {
@@ -245,5 +354,199 @@ private enum SearchResponseDecoder {
             }
             return []
         }
+    }
+}
+
+
+
+private struct ChannelSearchPage {
+    let videos: [Video]
+    let continuation: String?
+    let reloadToken: String?
+}
+
+private enum ChannelSearchPageDecoder {
+    static func decode(root: Any, channelID: String) -> ChannelSearchPage {
+        guard let dictionary = root as? [String: Any] else {
+            return ChannelSearchPage(videos: [], continuation: nil, reloadToken: nil)
+        }
+        var videos: [Video] = []
+        var continuation: String?
+        var reloadToken: String?
+
+        if let contents = dictionary["continuationContents"] as? [String: Any],
+           let sectionList = contents["sectionListContinuation"] as? [String: Any] {
+            decodeSectionList(
+                sectionList,
+                videos: &videos,
+                continuation: &continuation,
+                reloadToken: &reloadToken,
+                channelID: channelID
+            )
+            return ChannelSearchPage(videos: videos, continuation: continuation, reloadToken: reloadToken)
+        }
+
+        if let actions = dictionary["onResponseReceivedActions"] as? [[String: Any]] {
+            for action in actions {
+                let container = (action["appendContinuationItemsAction"] as? [String: Any])
+                    ?? (action["reloadContinuationItemsCommand"] as? [String: Any])
+                guard let items = container?["continuationItems"] as? [[String: Any]] else { continue }
+                decodeItems(items, videos: &videos, continuation: &continuation, channelID: channelID)
+            }
+            if !videos.isEmpty || continuation != nil {
+                return ChannelSearchPage(videos: videos, continuation: continuation, reloadToken: nil)
+            }
+        }
+
+        guard let contents = dictionary["contents"] as? [String: Any] else {
+            return ChannelSearchPage(videos: [], continuation: nil, reloadToken: nil)
+        }
+
+        if let twoColumn = contents["twoColumnBrowseResultsRenderer"] as? [String: Any],
+           let tabs = twoColumn["tabs"] as? [[String: Any]] {
+            for tab in tabs {
+                if let expandable = tab["expandableTabRenderer"] as? [String: Any],
+                   let content = expandable["content"] as? [String: Any],
+                   let sectionList = content["sectionListRenderer"] as? [String: Any] {
+                    decodeSectionList(
+                        sectionList,
+                        videos: &videos,
+                        continuation: &continuation,
+                        reloadToken: &reloadToken,
+                        channelID: channelID
+                    )
+                }
+                if videos.isEmpty,
+                   let renderer = tab["tabRenderer"] as? [String: Any],
+                   renderer["selected"] as? Bool == true,
+                   let content = renderer["content"] as? [String: Any],
+                   let sectionList = content["sectionListRenderer"] as? [String: Any] {
+                    decodeSectionList(
+                        sectionList,
+                        videos: &videos,
+                        continuation: &continuation,
+                        reloadToken: &reloadToken,
+                        channelID: channelID
+                    )
+                }
+            }
+        }
+
+        if videos.isEmpty,
+           let singleColumn = contents["singleColumnBrowseResultsRenderer"] as? [String: Any],
+           let tabs = singleColumn["tabs"] as? [[String: Any]] {
+            for tab in tabs {
+                if let renderer = tab["tabRenderer"] as? [String: Any],
+                   let content = renderer["content"] as? [String: Any],
+                   let sectionList = content["sectionListRenderer"] as? [String: Any] {
+                    decodeSectionList(
+                        sectionList,
+                        videos: &videos,
+                        continuation: &continuation,
+                        reloadToken: &reloadToken,
+                        channelID: channelID
+                    )
+                }
+            }
+        }
+
+        return ChannelSearchPage(videos: videos, continuation: continuation, reloadToken: reloadToken)
+    }
+
+    private static func decodeSectionList(
+        _ sectionList: [String: Any],
+        videos: inout [Video],
+        continuation: inout String?,
+        reloadToken: inout String?,
+        channelID: String
+    ) {
+        if let token = reloadContinuationToken(in: sectionList["continuations"]) {
+            reloadToken = token
+        }
+        if let token = continuationToken(in: sectionList["continuations"]) {
+            continuation = token
+        }
+        guard let sections = sectionList["contents"] as? [[String: Any]] else { return }
+        decodeItems(sections, videos: &videos, continuation: &continuation, channelID: channelID)
+    }
+
+    private static func decodeItems(
+        _ items: [[String: Any]],
+        videos: inout [Video],
+        continuation: inout String?,
+        channelID: String
+    ) {
+        for item in items {
+            if let token = itemContinuationToken(item) {
+                continuation = token
+                continue
+            }
+            if let video = item["videoRenderer"] as? [String: Any],
+               let decoded = ChannelVideoJSONDecoder.video(fromRenderer: video, channelID: channelID) {
+                videos.append(decoded)
+                continue
+            }
+            if let lockup = item["lockupViewModel"] as? [String: Any],
+               let decoded = ChannelVideoJSONDecoder.video(fromLockup: lockup, channelID: channelID) {
+                videos.append(decoded)
+                continue
+            }
+            if let section = item["itemSectionRenderer"] as? [String: Any] {
+                if let token = continuationToken(in: section["continuations"]) {
+                    continuation = token
+                }
+                if let nested = section["contents"] as? [[String: Any]] {
+                    decodeItems(nested, videos: &videos, continuation: &continuation, channelID: channelID)
+                }
+                continue
+            }
+            if let rich = (item["richItemRenderer"] as? [String: Any])?["content"] as? [String: Any] {
+                decodeItems([rich], videos: &videos, continuation: &continuation, channelID: channelID)
+                continue
+            }
+            if let shelf = ((item["shelfRenderer"] as? [String: Any])?["content"] as? [String: Any])?["verticalListRenderer"] as? [String: Any],
+               let nested = shelf["items"] as? [[String: Any]] {
+                decodeItems(nested, videos: &videos, continuation: &continuation, channelID: channelID)
+            }
+        }
+    }
+
+    private static func itemContinuationToken(_ item: [String: Any]) -> String? {
+        guard let renderer = item["continuationItemRenderer"] as? [String: Any] else { return nil }
+        if let endpoint = renderer["continuationEndpoint"] as? [String: Any],
+           let command = endpoint["continuationCommand"] as? [String: Any],
+           let token = command["token"] as? String {
+            return token
+        }
+        if let button = (renderer["button"] as? [String: Any])?["buttonRenderer"] as? [String: Any],
+           let command = button["command"] as? [String: Any],
+           let continuationCommand = command["continuationCommand"] as? [String: Any],
+           let token = continuationCommand["token"] as? String {
+            return token
+        }
+        return nil
+    }
+
+    private static func continuationToken(in value: Any?) -> String? {
+        guard let entries = value as? [[String: Any]] else { return nil }
+        for entry in entries {
+            if let token = (entry["nextContinuationData"] as? [String: Any])?["continuation"] as? String {
+                return token
+            }
+            if let token = (entry["continuationCommand"] as? [String: Any])?["token"] as? String {
+                return token
+            }
+        }
+        return nil
+    }
+
+    private static func reloadContinuationToken(in value: Any?) -> String? {
+        guard let entries = value as? [[String: Any]] else { return nil }
+        for entry in entries {
+            if let token = (entry["reloadContinuationData"] as? [String: Any])?["continuation"] as? String {
+                return token
+            }
+        }
+        return nil
     }
 }

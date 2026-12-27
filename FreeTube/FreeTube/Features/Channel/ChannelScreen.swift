@@ -7,6 +7,7 @@ struct ChannelScreen: View {
     @State private var blocklist = VideoBlocklist.shared
     @State private var pagerState = ChannelPagerState()
     @State private var videoSort: ChannelVideoSort = .newest
+    @State private var videoSearchText = ""
     @State private var showingGroupPicker = false
     @AppStorage("showChannelShortsTab") private var showShortsTab = true
     @AppStorage("showChannelLiveTab") private var showLiveTab = true
@@ -176,6 +177,7 @@ struct ChannelScreen: View {
                 .allowsHitTesting(false)
             }
         }
+        .scrollDismissesKeyboard(.immediately)
         .contentMargins(
             .top,
             max(0, pagerState.headerTotalHeight - pagerState.headerOffset),
@@ -326,7 +328,10 @@ struct ChannelScreen: View {
     }
 
     private func videoSection(_ videos: [Video]) -> some View {
-        VStack(spacing: 0) {
+        let searchQuery = videoSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(spacing: 0) {
+            ChannelVideoSearchField(text: $videoSearchText)
+
             HStack {
                 Spacer()
                 Menu {
@@ -345,8 +350,10 @@ struct ChannelScreen: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
 
-            if videos.isEmpty,
-               (!model.hasLoadedVideos(for: videoSort) || model.isLoadingVideos(for: videoSort)) {
+            if !searchQuery.isEmpty {
+                videoSearchResults(query: searchQuery)
+            } else if videos.isEmpty,
+                      (!model.hasLoadedVideos(for: videoSort) || model.isLoadingVideos(for: videoSort)) {
                 MediaListPlaceholder()
                     .frame(height: 6 * (81 + MediaStyle.listRowInsets.top + MediaStyle.listRowInsets.bottom))
                     .padding(.horizontal, 16)
@@ -354,6 +361,97 @@ struct ChannelScreen: View {
                 videoRows(videos, emptyTitle: "No Videos", kind: .allVideos)
             }
         }
+        .task(id: videoSearchText) {
+            let query = videoSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else {
+                model.clearVideoSearch()
+                return
+            }
+            do { try await Task.sleep(for: .milliseconds(300)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            await model.searchVideos(query: query)
+        }
+    }
+
+    @ViewBuilder
+    private func videoSearchResults(query: String) -> some View {
+        let visibleVideos = model.videoSearchResults.filter { !blocklist.blocks($0) }
+        if model.isSearchingVideos || query != model.videoSearchQuery {
+            ProgressView("Searching channel…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+        } else if model.videoSearchFailed {
+            ContentUnavailableView {
+                Label("Search Unavailable", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text("Search couldn’t be completed. Please try again.")
+            } actions: {
+                Button("Try Again") {
+                    Task { await model.searchVideos(query: query) }
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 40)
+            .padding(.bottom, 24)
+            .fixedSize(horizontal: false, vertical: true)
+        } else if visibleVideos.isEmpty && model.videoSearchResults.isEmpty {
+            VStack(spacing: 0) {
+                ContentUnavailableView.search(text: query)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                    .padding(.bottom, 24)
+                    .fixedSize(horizontal: false, vertical: true)
+                videoSearchFooter
+            }
+        } else if visibleVideos.isEmpty {
+            ContentUnavailableView("No Unblocked Videos", systemImage: "play.rectangle")
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
+                .padding(.bottom, 24)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            LazyVStack(spacing: 10) {
+                ForEach(Array(visibleVideos.enumerated()), id: \.element.id) { index, video in
+                    VideoRow(
+                        video: video,
+                        accessory: .actions(offersPlayNext: true),
+                        onTap: { player.load(video) }
+                    )
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 3)
+                    .onAppear {
+                        prefetchVideoSearchIfNeeded(index: index, total: visibleVideos.count)
+                    }
+                }
+                videoSearchFooter
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var videoSearchFooter: some View {
+        if model.canLoadMoreVideoSearch || model.isLoadingMoreVideoSearch || model.videoSearchPaginationFailed {
+            MediaPaginationFooter(
+                isLoading: model.isLoadingMoreVideoSearch,
+                isRetry: model.videoSearchPaginationFailed
+            ) {
+                Task { await model.loadMoreVideoSearch() }
+            }
+            .padding(.horizontal, 12)
+            .onAppear {
+                guard model.canLoadMoreVideoSearch, !model.videoSearchPaginationFailed else { return }
+                Task { await model.loadMoreVideoSearch() }
+            }
+        }
+    }
+
+    private func prefetchVideoSearchIfNeeded(index: Int, total: Int) {
+        guard index >= total - prefetchLookahead,
+              model.canLoadMoreVideoSearch,
+              !model.videoSearchPaginationFailed else { return }
+        Task { await model.loadMoreVideoSearch() }
     }
 
     @ViewBuilder

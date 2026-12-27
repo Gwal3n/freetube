@@ -2,6 +2,9 @@ import Foundation
 
 /// InnerTube search `params` protobuf (sort + nested filters). Nil when all defaults.
 enum SearchParamsEncoder {
+    /// InnerTube tab params for searching inside a channel (browse with query).
+    static let channelSearchParams = "EgZzZWFyY2i4AQCSAwDyBgQKAloA"
+
     static func encode(
         sort: SearchVideoFilters.Sort,
         resultType: SearchVideoFilters.ResultType,

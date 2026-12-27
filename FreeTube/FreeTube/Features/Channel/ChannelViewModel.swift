@@ -24,27 +24,38 @@ final class ChannelViewModel {
     private(set) var videoTabs: [ChannelVideoSort: ChannelTab<Video>] = [:]
     private(set) var loadingVideoSorts: Set<ChannelVideoSort> = []
     private(set) var loadingMoreVideoSorts: Set<ChannelVideoSort> = []
+    private(set) var videoSearchQuery = ""
+    private(set) var videoSearchResults: [Video] = []
+    private(set) var videoSearchContinuation: String?
+    private(set) var isSearchingVideos = false
+    private(set) var isLoadingMoreVideoSearch = false
+    private(set) var videoSearchFailed = false
+    private(set) var videoSearchPaginationFailed = false
     var errorState: ErrorState?
 
     private let service: any ChannelServicing
+    private let searchService: any ChannelSearchServicing
     private let localSubscriptions: LocalSubscriptionStore
     private let writer: PersistenceWriter
     private let cache: ChannelDetailsCache
     // Observed so pagination availability updates when background revalidation finishes.
     private var initialLoadTask: Task<Void, Never>?
+    private var videoSearchGeneration = 0
 
     init(
         channelID: String,
         service: any ChannelServicing = ChannelService(),
         localSubscriptions: LocalSubscriptionStore = .shared,
         writer: PersistenceWriter = .shared,
-        cache: ChannelDetailsCache = .shared
+        cache: ChannelDetailsCache = .shared,
+        searchService: any ChannelSearchServicing = SearchService()
     ) {
         self.channelID = channelID
         self.service = service
         self.localSubscriptions = localSubscriptions
         self.writer = writer
         self.cache = cache
+        self.searchService = searchService
     }
 
     func load() async {
@@ -270,6 +281,87 @@ final class ChannelViewModel {
 
     func canLoadMoreVideos(sort: ChannelVideoSort) -> Bool {
         videoTabs[sort]?.continuationToken != nil && !loadingMoreVideoSorts.contains(sort)
+    }
+
+    var canLoadMoreVideoSearch: Bool {
+        videoSearchContinuation != nil && !isLoadingMoreVideoSearch
+    }
+
+    func searchVideos(query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            clearVideoSearch()
+            return
+        }
+        videoSearchGeneration &+= 1
+        let generation = videoSearchGeneration
+        videoSearchQuery = trimmed
+        videoSearchResults = []
+        videoSearchContinuation = nil
+        videoSearchFailed = false
+        videoSearchPaginationFailed = false
+        isLoadingMoreVideoSearch = false
+        isSearchingVideos = true
+        defer {
+            if videoSearchGeneration == generation { isSearchingVideos = false }
+        }
+        do {
+            let result = try await searchService.searchChannel(channelID: channelID, query: trimmed)
+            guard generation == videoSearchGeneration, !Task.isCancelled else { return }
+            let page = enrichingChannelMetadata(in: ChannelTab(
+                items: result.videos,
+                continuationToken: result.continuationToken
+            ))
+            videoSearchResults = page.items
+            videoSearchContinuation = page.continuationToken
+        } catch {
+            guard generation == videoSearchGeneration,
+                  !Task.isCancelled,
+                  !(error is CancellationError) else { return }
+            videoSearchFailed = true
+        }
+    }
+
+    func loadMoreVideoSearch() async {
+        guard !isSearchingVideos,
+              !isLoadingMoreVideoSearch,
+              let token = videoSearchContinuation else { return }
+        let generation = videoSearchGeneration
+        videoSearchPaginationFailed = false
+        isLoadingMoreVideoSearch = true
+        defer {
+            if videoSearchGeneration == generation { isLoadingMoreVideoSearch = false }
+        }
+        do {
+            let result = try await searchService.fetchMoreChannelSearch(
+                channelID: channelID,
+                continuation: token
+            )
+            guard generation == videoSearchGeneration, !Task.isCancelled else { return }
+            let page = enrichingChannelMetadata(in: ChannelTab(
+                items: result.videos,
+                continuationToken: result.continuationToken
+            ))
+            let known = Set(videoSearchResults.map(\.id))
+            videoSearchResults.append(contentsOf: page.items.filter { !known.contains($0.id) })
+            videoSearchContinuation = page.continuationToken
+        } catch {
+            guard generation == videoSearchGeneration,
+                  !Task.isCancelled,
+                  !(error is CancellationError) else { return }
+            videoSearchPaginationFailed = true
+        }
+    }
+
+    func clearVideoSearch() {
+        videoSearchGeneration &+= 1
+        videoSearchQuery = ""
+        videoSearchResults = []
+        videoSearchContinuation = nil
+        isSearchingVideos = false
+        isLoadingMoreVideoSearch = false
+        videoSearchFailed = false
+        videoSearchPaginationFailed = false
     }
 
     func loadMoreVideos(sort: ChannelVideoSort) async {
