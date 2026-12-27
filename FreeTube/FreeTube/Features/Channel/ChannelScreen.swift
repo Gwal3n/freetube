@@ -8,6 +8,7 @@ struct ChannelScreen: View {
     @State private var pagerState = ChannelPagerState()
     @State private var videoSort: ChannelVideoSort = .newest
     @State private var videoSearchText = ""
+    @State private var isVideoSearchPresented = false
     @State private var showingGroupPicker = false
     @AppStorage("showChannelShortsTab") private var showShortsTab = true
     @AppStorage("showChannelLiveTab") private var showLiveTab = true
@@ -50,6 +51,15 @@ struct ChannelScreen: View {
         }
         .navigationTitle(pagerState.showsNavigationTitle ? (model.details?.channel.name ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(
+            text: $videoSearchText,
+            isPresented: $isVideoSearchPresented,
+            placement: .navigationBarDrawer(displayMode: .automatic),
+            prompt: "Search channel"
+        )
+        .onChange(of: isVideoSearchPresented) { _, active in
+            if !active { videoSearchText = "" }
+        }
         .toolbar {
             channelActionsToolbar
         }
@@ -286,6 +296,17 @@ struct ChannelScreen: View {
                 .accessibilityLabel("Channel actions")
             }
         }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                selectTab(.videos)
+                isVideoSearchPresented = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(pagerState.showsNavigationTitle ? Color.primary : Color.white)
+            }
+            .accessibilityLabel("Search channel")
+        }
     }
 
     // MARK: - Tabs
@@ -330,8 +351,6 @@ struct ChannelScreen: View {
     private func videoSection(_ videos: [Video]) -> some View {
         let searchQuery = videoSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(spacing: 0) {
-            ChannelVideoSearchField(text: $videoSearchText)
-
             HStack {
                 Spacer()
                 Menu {

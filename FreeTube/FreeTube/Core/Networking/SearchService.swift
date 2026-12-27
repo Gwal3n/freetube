@@ -216,7 +216,7 @@ final class SearchService: SearchServicing, ChannelSearchServicing {
                 "osName": "Macintosh",
                 "osVersion": "10_15_7",
                 "platform": "DESKTOP",
-                "clientFormFactor": "UNKNOWN_INPUT_FORM_FACTOR",
+                "clientFormFactor": "UNKNOWN_FORM_FACTOR",
                 "browserName": "Safari",
                 "browserVersion": "16.2"
             ],
