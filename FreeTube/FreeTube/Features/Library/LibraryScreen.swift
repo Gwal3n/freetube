@@ -27,7 +27,7 @@ struct LibraryScreen: View {
         List {
             if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
                 videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
-                    .listRowInsets(EdgeInsets(top: 16, leading: -16, bottom: 12, trailing: -16))
+                    .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
