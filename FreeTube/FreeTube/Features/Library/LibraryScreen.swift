@@ -27,13 +27,14 @@ struct LibraryScreen: View {
         List {
             if saveWatchHistory && showLibraryShelf && !shelfEntries.isEmpty {
                 videoShelf(libraryShelfContent.shelfTitle, entries: shelfEntries)
-                    .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 12, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 16, leading: -16, bottom: 12, trailing: -16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
             localHistorySection
             downloadsSection
         }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemBackground))
         .pullToRefresh {
@@ -219,7 +220,6 @@ struct LibraryScreen: View {
     private func videoShelf(_ title: String, entries: [WatchHistorySnapshot]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ListSectionTitle(verbatim: title)
-                .padding(.horizontal, 16)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(entries) { entry in
@@ -229,7 +229,6 @@ struct LibraryScreen: View {
                         )
                     }
                 }
-                .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
             .scrollIndicators(.hidden)
