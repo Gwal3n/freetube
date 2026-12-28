@@ -227,7 +227,7 @@ struct ChannelScreen: View {
                 statsText: channelStats(details.channel),
                 headerOffset: pagerState.headerOffset,
                 onToggleSubscribe: { Task { await model.toggleSubscribe() } },
-                onAddToGroup: { showingGroupPicker = true },
+                onManageGroups: { showingGroupPicker = true },
                 onUnsubscribe: { Task { await model.toggleSubscribe() } }
             )
             .background {

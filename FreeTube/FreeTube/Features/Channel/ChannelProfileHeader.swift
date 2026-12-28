@@ -10,10 +10,11 @@ struct ChannelProfileHeader: View {
     let statsText: String
     let headerOffset: CGFloat
     let onToggleSubscribe: () -> Void
-    let onAddToGroup: () -> Void
+    let onManageGroups: () -> Void
     let onUnsubscribe: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var groups = LocalSubscriptionGroupStore.shared
     @State private var showsAvatarViewer = false
     @State private var hidesAvatarForTransition = false
     @State private var avatarFrame = CGRect.zero
@@ -133,8 +134,24 @@ struct ChannelProfileHeader: View {
     private var subscribeButton: some View {
         if channel.isSubscribed {
             Menu {
-                Button(action: onAddToGroup) {
-                    Label("Add to Group", systemImage: "square.stack.3d.up")
+                ForEach(groups.groups) { group in
+                    let isMember = group.channelIDs.contains(channel.id)
+                    Button {
+                        groups.setMember(channel.id, in: group.id, isMember: !isMember)
+                    } label: {
+                        if isMember {
+                            Label(group.name, systemImage: "checkmark")
+                        } else {
+                            Text(group.name)
+                        }
+                    }
+                    .accessibilityAddTraits(isMember ? .isSelected : [])
+                }
+                if !groups.groups.isEmpty {
+                    Divider()
+                }
+                Button(action: onManageGroups) {
+                    Label("Manage Groups", systemImage: "square.stack.3d.up")
                 }
                 Divider()
                 Button(role: .destructive, action: onUnsubscribe) {
