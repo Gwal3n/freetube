@@ -217,14 +217,10 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             let totalBlocks = isWholeFile ? 1 : Int((totalBytes + blockSize - 1) / blockSize)
 
             let existingTasks = await allTasks()
-            var existingByBlock: [Int: TaskInfo] = [:]
-            var existingTaskIDsByBlock: [Int: Int] = [:]
             for task in existingTasks {
-                guard task is URLSessionDownloadTask,
-                      let info = Self.decodeTaskInfo(task.taskDescription),
+                guard let info = Self.decodeTaskInfo(task.taskDescription),
                       info.transferID == waiter.transferID else { continue }
-                existingByBlock[info.blockIndex] = info
-                existingTaskIDsByBlock[info.blockIndex] = task.taskIdentifier
+                task.cancel()
             }
 
             var blocksToSchedule: [Int] = []
@@ -256,16 +252,14 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             waiter.remaining = remaining
             waiter.samples = [(Date(), completed)]
 
-            for (block, info) in existingByBlock where remaining.contains(block) {
-                guard let taskID = existingTaskIDsByBlock[block],
-                      !finishedTaskIDs.contains(taskID) else { continue }
-                taskInfoByID[taskID] = info
-                waiter.reservedBlocks[block] = taskID
+            for (taskID, info) in taskInfoByID where info.transferID == waiter.transferID {
+                taskInfoByID[taskID] = nil
+                partialBytesByTask[taskID] = nil
             }
-            blocksToSchedule = remaining.filter { waiter.reservedBlocks[$0] == nil }.sorted()
+            blocksToSchedule = remaining.sorted()
             waiter.isPrepared = true
             let reusedBlocks = totalBlocks - remaining.count
-            log.info("[\(waiter.label, privacy: .public)] prepared \(reusedBlocks, privacy: .public)/\(totalBlocks, privacy: .public) blocks, reusing \(completed, privacy: .public) bytes")
+            log.info("[\(waiter.label, privacy: .public)] prepared \(reusedBlocks, privacy: .public)/\(totalBlocks, privacy: .public) blocks, reusing \(completed, privacy: .public) bytes, scheduling \(blocksToSchedule.count, privacy: .public)")
             initialProgress = progressSnapshotLocked(waiter, force: true)
             lock.unlock()
 
@@ -419,6 +413,10 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         }
 
         guard let waiter = waiters[info.transferID], waiter.isPrepared else {
+            lock.unlock()
+            return
+        }
+        guard waiter.reservedBlocks[info.blockIndex] == taskID else {
             lock.unlock()
             return
         }
