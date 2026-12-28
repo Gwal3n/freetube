@@ -48,15 +48,20 @@ struct ChannelScreen: View {
                         .buttonStyle(.bordered)
                 }
             }
+
+            if isVideoSearchPresented {
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .searchable(
+                        text: $videoSearchText,
+                        isPresented: $isVideoSearchPresented,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Search channel"
+                    )
+            }
         }
         .navigationTitle(pagerState.showsNavigationTitle ? (model.details?.channel.name ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(ConditionalSearchable(
-            text: $videoSearchText,
-            isPresented: $isVideoSearchPresented,
-            enabled: isVideoSearchPresented,
-            prompt: "Search channel"
-        ))
         .onChange(of: isVideoSearchPresented) { _, active in
             if !active { videoSearchText = "" }
         }
@@ -238,7 +243,7 @@ struct ChannelScreen: View {
                 selectedTab: pagerState.selectedTab,
                 pagePosition: pagerState.pagePosition,
                 reduceMotion: reduceMotion,
-                onSelect: selectTab
+                onSelect: { selectTab($0) }
             )
                 .background {
                     GeometryReader { geometry in
@@ -293,7 +298,9 @@ struct ChannelScreen: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                selectTab(.videos)
+                if pagerState.selectedTab != .videos {
+                    selectTab(.videos, animated: false)
+                }
                 isVideoSearchPresented = true
             } label: {
                 Image(systemName: "magnifyingglass")
@@ -318,9 +325,13 @@ struct ChannelScreen: View {
         return tabs
     }
 
-    private func selectTab(_ tab: ChannelProfileTab) {
+    private func selectTab(_ tab: ChannelProfileTab, animated: Bool = true) {
         pagerState.alignPages(currentTabs, excluding: pagerState.selectedTab)
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
+        if animated {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
+                pagerState.selectedTab = tab
+            }
+        } else {
             pagerState.selectedTab = tab
         }
     }
