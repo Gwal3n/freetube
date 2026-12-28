@@ -706,7 +706,6 @@ final class DownloadManager {
 
     private func publishSnapshots() {
         activeTasks = taskRegistry.snapshots
-        DownloadLiveActivityController.shared.sync(tasks: activeTasks)
         log.debug("publishSnapshots: \(self.activeTasks.count, privacy: .public) entries")
     }
 }
