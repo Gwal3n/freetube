@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		20D61E6CF5E864D3DC2D903F /* FreeTubeWidgetExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 487E632DCC6E09EA576028F6 /* FreeTubeWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		2B712C3F210F7D125DEDE495 /* FreeTubeWidgetExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69CC19C8F9150168DCBA93BB /* FreeTubeWidgetExtension.swift */; };
 		AC591D782FB9E26E009EE538 /* YouTubeKit in Frameworks */ = {isa = PBXBuildFile; productRef = AC591D772FB9E26E009EE538 /* YouTubeKit */; };
 		AC591DA82FB9E35C009EE538 /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = AC591DA72FB9E35C009EE538 /* Kingfisher */; };
 		AC5930012FC00001009EE538 /* FreeTubeStreamKit in Frameworks */ = {isa = PBXBuildFile; productRef = AC5930032FC00001009EE538 /* FreeTubeStreamKit */; };
@@ -20,9 +22,27 @@
 			remoteGlobalIDString = AC591D222FB9BEE5009EE538;
 			remoteInfo = FreeTube;
 		};
+		EA278A8ED6BD1913C56139E5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AC591D1B2FB9BEE5009EE538 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E1508C0D86B7A20AF590CEE0;
+			remoteInfo = FreeTubeWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		2D501EF348D4A584386E4C20 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				20D61E6CF5E864D3DC2D903F /* FreeTubeWidgetExtension.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AC591E192FB9F2D7009EE538 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -36,8 +56,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		487E632DCC6E09EA576028F6 /* FreeTubeWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; name = FreeTubeWidgetExtension.appex; path = FreeTubeWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		69CC19C8F9150168DCBA93BB /* FreeTubeWidgetExtension.swift */ = {isa = PBXFileReference; explicitFileType = sourcecode.swift; lastKnownFileType = sourcecode.swift; name = FreeTubeWidgetExtension.swift; path = FreeTubeWidgetExtension.swift; sourceTree = "<group>"; };
 		AC591D232FB9BEE5009EE538 /* FreeTube.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FreeTube.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AC5940012FC10001009EE538 /* FreeTubeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FreeTubeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DD0B4BD332F465A4F6E29BFF /* FreeTube.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = FreeTube.entitlements; path = FreeTube/FreeTube.entitlements; sourceTree = "<group>"; };
+		DD23344B90D7F2E9FC1BDCFA /* Info.plist */ = {isa = PBXFileReference; explicitFileType = text.plist; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = "<group>"; };
+		F42C2ECC32B297E474B8DFE2 /* FreeTubeWidgetExtension.entitlements */ = {isa = PBXFileReference; explicitFileType = text.plist.entitlements; lastKnownFileType = text.plist.entitlements; name = FreeTubeWidgetExtension.entitlements; path = FreeTubeWidgetExtension.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -84,15 +109,35 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F7340DECE7A8FD02502889CB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		78885F2DB1D80B096A7FE443 /* FreeTubeWidgetExtension */ = {
+			isa = PBXGroup;
+			children = (
+				69CC19C8F9150168DCBA93BB /* FreeTubeWidgetExtension.swift */,
+				DD23344B90D7F2E9FC1BDCFA /* Info.plist */,
+				F42C2ECC32B297E474B8DFE2 /* FreeTubeWidgetExtension.entitlements */,
+			);
+			name = FreeTubeWidgetExtension;
+			path = FreeTubeWidgetExtension;
+			sourceTree = "<group>";
+		};
 		AC591D1A2FB9BEE5009EE538 = {
 			isa = PBXGroup;
 			children = (
 				AC591D252FB9BEE5009EE538 /* FreeTube */,
 				AC5940022FC10001009EE538 /* FreeTubeTests */,
 				AC591D242FB9BEE5009EE538 /* Products */,
+				78885F2DB1D80B096A7FE443 /* FreeTubeWidgetExtension */,
+				DD0B4BD332F465A4F6E29BFF /* FreeTube.entitlements */,
 			);
 			sourceTree = "<group>";
 		};
@@ -101,6 +146,7 @@
 			children = (
 				AC591D232FB9BEE5009EE538 /* FreeTube.app */,
 				AC5940012FC10001009EE538 /* FreeTubeTests.xctest */,
+				487E632DCC6E09EA576028F6 /* FreeTubeWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -116,10 +162,12 @@
 				AC591D202FB9BEE5009EE538 /* Frameworks */,
 				AC591D212FB9BEE5009EE538 /* Resources */,
 				AC591E192FB9F2D7009EE538 /* Embed Frameworks */,
+				2D501EF348D4A584386E4C20 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				08E2F7E4FF091C355521D186 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				AC591D252FB9BEE5009EE538 /* FreeTube */,
@@ -156,6 +204,25 @@
 			productName = FreeTubeTests;
 			productReference = AC5940012FC10001009EE538 /* FreeTubeTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		E1508C0D86B7A20AF590CEE0 /* FreeTubeWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3117503C75E173CE23434E4B /* Build configuration list for PBXNativeTarget "FreeTubeWidgetExtension" */;
+			buildPhases = (
+				1BD76E52CF5146973762F5D3 /* Sources */,
+				F7340DECE7A8FD02502889CB /* Frameworks */,
+				DF08E1586BC373ED38DFDC29 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FreeTubeWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = FreeTubeWidgetExtension;
+			productReference = 487E632DCC6E09EA576028F6 /* FreeTubeWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -199,6 +266,7 @@
 			targets = (
 				AC591D222FB9BEE5009EE538 /* FreeTube */,
 				AC5940032FC10001009EE538 /* FreeTubeTests */,
+				E1508C0D86B7A20AF590CEE0 /* FreeTubeWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -218,9 +286,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DF08E1586BC373ED38DFDC29 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1BD76E52CF5146973762F5D3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2B712C3F210F7D125DEDE495 /* FreeTubeWidgetExtension.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AC591D1F2FB9BEE5009EE538 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -238,6 +321,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		08E2F7E4FF091C355521D186 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = FreeTubeWidgetExtension;
+			target = E1508C0D86B7A20AF590CEE0 /* FreeTubeWidgetExtension */;
+			targetProxy = EA278A8ED6BD1913C56139E5 /* PBXContainerItemProxy */;
+		};
 		AC5940082FC10001009EE538 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = AC591D222FB9BEE5009EE538 /* FreeTube */;
@@ -246,6 +335,68 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0075AD2E2C62D0654487592E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = FreeTubeWidgetExtension/FreeTubeWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 22;
+				DEVELOPMENT_LANGUAGE = en;
+				DEVELOPMENT_TEAM = 2Z797QJNH7;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FreeTubeWidgetExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.leshko.freetube.freetubewidgetextension;
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = FreeTubeWidgetExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0C4693D32C9726EEC37BDBD4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = FreeTubeWidgetExtension/FreeTubeWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 22;
+				DEVELOPMENT_LANGUAGE = en;
+				DEVELOPMENT_TEAM = 2Z797QJNH7;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FreeTubeWidgetExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.leshko.freetube.freetubewidgetextension;
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = FreeTubeWidgetExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		AC591D2C2FB9BEE7009EE538 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -373,6 +524,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = FreeTube;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = FreeTube/FreeTube.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 22;
@@ -417,6 +569,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = FreeTube;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = FreeTube/FreeTube.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 22;
@@ -507,6 +660,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		3117503C75E173CE23434E4B /* Build configuration list for PBXNativeTarget "FreeTubeWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0075AD2E2C62D0654487592E /* Debug */,
+				0C4693D32C9726EEC37BDBD4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		AC591D1E2FB9BEE5009EE538 /* Build configuration list for PBXProject "FreeTube" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -575,7 +737,6 @@
 		};
 		AC5930032FC00001009EE538 /* FreeTubeStreamKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = AC5930022FC00001009EE538 /* XCLocalSwiftPackageReference "FreeTubeStreamKit" */;
 			productName = FreeTubeStreamKit;
 		};
 /* End XCSwiftPackageProductDependency section */

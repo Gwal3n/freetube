@@ -27,6 +27,10 @@ final class AppEnvironment {
         BackgroundDownloadCoordinator.shared.registerBackgroundTasks()
         BackgroundDownloadCoordinator.shared.resumePending()
         PlaylistDownloadCoordinator.shared.resumeInterruptedJobs()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            DownloadLiveActivityController.shared.sync(tasks: DownloadManager.shared.activeTasks)
+        }
         // Explicit local-playlist metadata jobs are app-owned, not tied to a playlist screen.
         // The saved per-video checkpoint lets an interrupted session resume on relaunch.
         Task { await LocalPlaylistRefreshCoordinator.shared.resumePending() }
