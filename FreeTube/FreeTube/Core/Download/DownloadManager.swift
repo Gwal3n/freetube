@@ -198,17 +198,12 @@ final class DownloadManager {
 
         let destination = Self.fileURL(for: video.id)
         let downloadsDir = destination.deletingLastPathComponent()
-        let stem = destination.deletingPathExtension().lastPathComponent
         log.debug("download[\(video.id, privacy: .public)] destination=\(destination.path, privacy: .public)")
 
-        // Directory setup and stale-sibling cleanup stay off the main actor.
+        // Directory setup stays off the main actor. Completed temporary tracks are kept so a
+        // relaunch can reuse them instead of downloading the whole video again.
         await Task.detached(priority: .utility) {
             try? FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
-            if let siblings = try? FileManager.default.contentsOfDirectory(at: downloadsDir, includingPropertiesForKeys: nil) {
-                for url in siblings where url.lastPathComponent.hasPrefix("\(stem).") {
-                    try? FileManager.default.removeItem(at: url)
-                }
-            }
         }.value
 
         if try await tryNativeDownload(
@@ -597,21 +592,29 @@ final class DownloadManager {
             let audioBytes = declaredBytes(of: audioURL)
             let transferBytes: Int64? = if let videoBytes, let audioBytes { videoBytes + audioBytes } else { nil }
             phaseByVideoID[video.id] = "video"
-            try await downloadStream(
-                from: source.url, to: temporaryVideo, videoID: video.id,
-                snapshotID: snapshotID, title: video.title,
-                sourceLabel: "native-video",
-                progressTotal: transferBytes
-            )
+            if let videoBytes, fileSize(at: temporaryVideo) == videoBytes {
+                log.info("native-download[\(video.id, privacy: .public)] reusing completed video track")
+            } else {
+                try await downloadStream(
+                    from: source.url, to: temporaryVideo, videoID: video.id,
+                    snapshotID: snapshotID, title: video.title,
+                    sourceLabel: "native-video",
+                    progressTotal: transferBytes
+                )
+            }
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "audio"
-            try await downloadStream(
-                from: audioURL, to: temporaryAudio, videoID: video.id,
-                snapshotID: snapshotID, title: video.title,
-                sourceLabel: "native-audio",
-                progressBase: videoBytes ?? 0,
-                progressTotal: transferBytes
-            )
+            if let audioBytes, fileSize(at: temporaryAudio) == audioBytes {
+                log.info("native-download[\(video.id, privacy: .public)] reusing completed audio track")
+            } else {
+                try await downloadStream(
+                    from: audioURL, to: temporaryAudio, videoID: video.id,
+                    snapshotID: snapshotID, title: video.title,
+                    sourceLabel: "native-audio",
+                    progressBase: videoBytes ?? 0,
+                    progressTotal: transferBytes
+                )
+            }
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
             try await mediaFinalizer.mux(
@@ -626,15 +629,20 @@ final class DownloadManager {
             phaseByVideoID[video.id] = "audio"
             let temporaryAudio = destination.deletingPathExtension().appendingPathExtension("audio.m4a")
             defer { try? FileManager.default.removeItem(at: temporaryAudio) }
-            try await downloadStream(
-                from: source.url,
-                to: temporaryAudio,
-                videoID: video.id,
-                snapshotID: snapshotID,
-                title: video.title,
-                sourceLabel: "native-audio",
-                progressTotal: declaredBytes(of: source.url)
-            )
+            let audioBytes = declaredBytes(of: source.url)
+            if let audioBytes, fileSize(at: temporaryAudio) == audioBytes {
+                log.info("native-download[\(video.id, privacy: .public)] reusing completed audio track")
+            } else {
+                try await downloadStream(
+                    from: source.url,
+                    to: temporaryAudio,
+                    videoID: video.id,
+                    snapshotID: snapshotID,
+                    title: video.title,
+                    sourceLabel: "native-audio",
+                    progressTotal: audioBytes
+                )
+            }
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
             publish(snapshot: DownloadTaskSnapshot(
@@ -671,6 +679,12 @@ final class DownloadManager {
     private func declaredBytes(of url: URL) -> Int64? {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "clen" }?.value.flatMap(Int64.init)
+    }
+
+    private func fileSize(at url: URL) -> Int64? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber else { return nil }
+        return size.int64Value
     }
 
     // MARK: - Snapshots

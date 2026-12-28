@@ -264,6 +264,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             }
             blocksToSchedule = remaining.filter { waiter.reservedBlocks[$0] == nil }.sorted()
             waiter.isPrepared = true
+            let reusedBlocks = totalBlocks - remaining.count
+            log.info("[\(waiter.label, privacy: .public)] prepared \(reusedBlocks, privacy: .public)/\(totalBlocks, privacy: .public) blocks, reusing \(completed, privacy: .public) bytes")
             initialProgress = progressSnapshotLocked(waiter, force: true)
             lock.unlock()
 
