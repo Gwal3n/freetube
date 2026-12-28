@@ -16,6 +16,9 @@ struct ChannelProfileBanner: View {
             // Counter the header's upward translation so the extended artwork stays steady.
             let topExtension = max(0, geometry.frame(in: .global).minY + headerOffset)
             let artworkHeight = height + topExtension
+            let layoutStart = artworkHeight > 0 ? topExtension / artworkHeight : 0
+            let scrimEnd = min(layoutStart, 0.35)
+            let fadeStart = max(scrimEnd, layoutStart + 0.55 * (1 - layoutStart))
 
             Color.clear
                 .frame(width: geometry.size.width, height: artworkHeight)
@@ -36,8 +39,8 @@ struct ChannelProfileBanner: View {
                     LinearGradient(
                         stops: [
                             .init(color: .black.opacity(0.55), location: 0),
-                            .init(color: .clear, location: 0.35),
-                            .init(color: .clear, location: 0.55),
+                            .init(color: .clear, location: scrimEnd),
+                            .init(color: .clear, location: fadeStart),
                             .init(color: MediaStyle.pageBackground.opacity(0.95), location: 1)
                         ],
                         startPoint: .top,

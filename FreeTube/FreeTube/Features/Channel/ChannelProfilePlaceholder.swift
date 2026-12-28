@@ -19,7 +19,7 @@ struct ChannelProfilePlaceholder: View {
                 height: ChannelProfileMetrics.bannerHeight
             )
 
-            HStack(alignment: .center, spacing: ChannelProfileMetrics.headerRowSpacing) {
+            HStack(alignment: .top, spacing: ChannelProfileMetrics.headerRowSpacing) {
                 Circle()
                     .fill(MediaStyle.placeholderFill)
                     .frame(
@@ -27,25 +27,35 @@ struct ChannelProfilePlaceholder: View {
                         height: ChannelProfileMetrics.avatarSize
                     )
 
-                VStack(alignment: .leading, spacing: 7) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(MediaStyle.placeholderFill)
-                        .frame(maxWidth: 160)
-                        .frame(height: 18)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(MediaStyle.placeholderFill)
+                            .frame(maxWidth: 160)
+                            .frame(height: 18)
+                            .padding(.vertical, 3.5)
+
+                        Spacer(minLength: 8)
+
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(MediaStyle.placeholderFill)
+                            .frame(width: 64, height: 12)
+                            .padding(.bottom, 3.5)
+                    }
+                    .padding(.top, 4)
+                    .padding(.bottom, 7)
                     RoundedRectangle(cornerRadius: 3)
                         .fill(MediaStyle.placeholderFill)
                         .frame(maxWidth: 110)
                         .frame(height: 12)
+                        .padding(.vertical, 4)
                     RoundedRectangle(cornerRadius: 3)
                         .fill(MediaStyle.placeholderFill)
                         .frame(maxWidth: 135)
                         .frame(height: 11)
+                        .padding(.vertical, 3.5)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                Capsule()
-                    .fill(MediaStyle.placeholderFill)
-                    .frame(width: 92, height: 34)
             }
             .padding(.horizontal, ChannelProfileMetrics.headerRowInset)
             .padding(.top, 16)
@@ -53,52 +63,72 @@ struct ChannelProfilePlaceholder: View {
 
             HStack(spacing: 26) {
                 ForEach([CGFloat(54), 48, 62, 47], id: \.self) { width in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(MediaStyle.placeholderFill)
-                        .frame(width: width, height: 12)
+                    VStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(MediaStyle.placeholderFill)
+                            .frame(width: width, height: 12)
+                            .frame(height: 20)
+                        Color.clear.frame(height: 2.5)
+                    }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 17)
-            .padding(.bottom, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+
+            Color.clear.frame(height: ChannelProfileMetrics.contentTopInset)
 
             HStack {
                 Spacer()
                 RoundedRectangle(cornerRadius: 3)
                     .fill(MediaStyle.placeholderFill)
                     .frame(width: 82, height: 13)
+                    .frame(height: 20)
             }
-            .padding(.horizontal, 32)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
 
-            LazyVStack(spacing: 16) {
+            LazyVStack(spacing: 10) {
                 ForEach(0..<4, id: \.self) { _ in
-                    HStack(spacing: MediaStyle.spacing) {
-                        RoundedRectangle(cornerRadius: MediaStyle.thumbnailRadius)
-                            .fill(MediaStyle.placeholderFill)
-                            .frame(
-                                width: compactThumbnailSize.width,
-                                height: compactThumbnailSize.height
-                            )
-                        VStack(alignment: .leading, spacing: 8) {
-                            RoundedRectangle(cornerRadius: 3)
+                    HStack(alignment: .top, spacing: 0) {
+                        HStack(alignment: .top, spacing: MediaStyle.spacing) {
+                            RoundedRectangle(cornerRadius: MediaStyle.thumbnailRadius)
                                 .fill(MediaStyle.placeholderFill)
-                                .frame(maxWidth: 170)
-                                .frame(height: 12)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(MediaStyle.placeholderFill)
-                                .frame(maxWidth: 115)
-                                .frame(height: 11)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(MediaStyle.placeholderFill)
-                                .frame(width: 72, height: 10)
+                                .frame(
+                                    width: compactThumbnailSize.width,
+                                    height: compactThumbnailSize.height
+                                )
+                            VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .fill(MediaStyle.placeholderFill)
+                                        .frame(maxWidth: 170)
+                                        .frame(height: 12)
+                                        .padding(.vertical, 4)
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .fill(MediaStyle.placeholderFill)
+                                        .frame(maxWidth: 140)
+                                        .frame(height: 12)
+                                        .padding(.vertical, 4)
+                                }
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(MediaStyle.placeholderFill)
+                                    .frame(maxWidth: 112)
+                                    .frame(height: 10)
+                                    .padding(.vertical, 3)
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(MediaStyle.placeholderFill)
+                                    .frame(width: 70, height: 9)
+                                    .padding(.vertical, 2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         Color.clear
                             .frame(width: MediaStyle.actionSize, height: MediaStyle.actionSize)
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 3)
                 }
             }
         }

@@ -10,9 +10,10 @@ struct ChannelProfileHeader: View {
     let statsText: String
     let headerOffset: CGFloat
     let onToggleSubscribe: () -> Void
+    let onAddToGroup: () -> Void
+    let onUnsubscribe: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @State private var showsAvatarViewer = false
     @State private var hidesAvatarForTransition = false
     @State private var avatarFrame = CGRect.zero
@@ -26,15 +27,21 @@ struct ChannelProfileHeader: View {
                 height: ChannelProfileMetrics.bannerHeight
             )
 
-            HStack(alignment: .center, spacing: ChannelProfileMetrics.headerRowSpacing) {
+            HStack(alignment: .top, spacing: ChannelProfileMetrics.headerRowSpacing) {
                 avatar
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(channel.name)
-                        .appFont(.title3, weight: .bold)
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(channel.name)
+                            .appFont(.title3, weight: .bold)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+
+                        Spacer(minLength: 8)
+
+                        subscribeButton
+                    }
 
                     if let handle = channel.handle, !handle.isEmpty {
                         Text(handle)
@@ -51,9 +58,7 @@ struct ChannelProfileHeader: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Spacer(minLength: 12)
-
-                subscribeButton
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, ChannelProfileMetrics.headerRowInset)
             .padding(.top, 16)
@@ -124,31 +129,44 @@ struct ChannelProfileHeader: View {
         .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
     }
 
+    @ViewBuilder
     private var subscribeButton: some View {
-        Button(action: onToggleSubscribe) {
-            Group {
-                if channel.isSubscribed {
-                    Text("Subscribed")
-                } else {
-                    Text("Subscribe")
+        if channel.isSubscribed {
+            Menu {
+                Button(action: onAddToGroup) {
+                    Label("Add to Group", systemImage: "square.stack.3d.up")
                 }
+                Divider()
+                Button(role: .destructive, action: onUnsubscribe) {
+                    Label("Unsubscribe", systemImage: "person.badge.minus")
+                }
+            } label: {
+                subscriptionLabel(showsChevron: true)
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(channel.isSubscribed
-                ? Color.primary
-                : (colorScheme == .dark ? Color.black : Color.white))
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, channel.isSubscribed ? 12 : 18)
-            .frame(height: 34)
-            .background(
-                channel.isSubscribed
-                    ? AnyShapeStyle(Color.primary.opacity(0.12))
-                    : AnyShapeStyle(colorScheme == .dark ? Color.white : Color.black),
-                in: Capsule()
-            )
-            .contentShape(Capsule())
+            .buttonStyle(ResponsiveButtonStyle())
+            .accessibilityLabel("Subscription options")
+            .animation(reduceMotion ? nil : InterfaceMotion.quick, value: channel.isSubscribed)
+        } else {
+            Button(action: onToggleSubscribe) {
+                subscriptionLabel(showsChevron: false)
+            }
+            .buttonStyle(ResponsiveButtonStyle())
+            .animation(reduceMotion ? nil : InterfaceMotion.quick, value: channel.isSubscribed)
         }
-        .buttonStyle(ResponsiveButtonStyle())
-        .animation(reduceMotion ? nil : InterfaceMotion.quick, value: channel.isSubscribed)
+    }
+
+    private func subscriptionLabel(showsChevron: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(channel.isSubscribed ? "Subscribed" : "Subscribe")
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(channel.isSubscribed ? Color.secondary : Color.primary)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
     }
 }

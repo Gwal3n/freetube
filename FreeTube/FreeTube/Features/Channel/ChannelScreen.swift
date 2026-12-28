@@ -51,14 +51,19 @@ struct ChannelScreen: View {
         }
         .navigationTitle(pagerState.showsNavigationTitle ? (model.details?.channel.name ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(
+        .modifier(ConditionalSearchable(
             text: $videoSearchText,
             isPresented: $isVideoSearchPresented,
-            placement: .navigationBarDrawer(displayMode: .automatic),
+            enabled: isVideoSearchPresented,
             prompt: "Search channel"
-        )
+        ))
         .onChange(of: isVideoSearchPresented) { _, active in
             if !active { videoSearchText = "" }
+        }
+        .onChange(of: videoSearchText) { _, text in
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  pagerState.selectedTab != .videos else { return }
+            selectTab(.videos)
         }
         .toolbar {
             channelActionsToolbar
@@ -216,7 +221,9 @@ struct ChannelScreen: View {
                 channel: details.channel,
                 statsText: channelStats(details.channel),
                 headerOffset: pagerState.headerOffset,
-                onToggleSubscribe: { Task { await model.toggleSubscribe() } }
+                onToggleSubscribe: { Task { await model.toggleSubscribe() } },
+                onAddToGroup: { showingGroupPicker = true },
+                onUnsubscribe: { Task { await model.toggleSubscribe() } }
             )
             .background {
                 GeometryReader { geometry in
@@ -250,18 +257,6 @@ struct ChannelScreen: View {
 
     @ToolbarContentBuilder
     private var channelActionsToolbar: some ToolbarContent {
-        if model.details?.channel.isSubscribed == true {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingGroupPicker = true
-                } label: {
-                    Image(systemName: "square.stack.3d.up")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(pagerState.showsNavigationTitle ? Color.primary : Color.white)
-                }
-                .accessibilityLabel("Add channel to group")
-            }
-        }
         if let channel = model.details?.channel,
            let url = channelURL(channel) {
             ToolbarItem(placement: .topBarTrailing) {
