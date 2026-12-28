@@ -23,8 +23,10 @@ final class AppEnvironment {
         _ = LogFileWriter.shared
         AudioSessionConfigurator.configure()
         RemoteCommandCenter.wire(to: playerStateManager)
+        BackgroundTransferService.shared.start()
         BackgroundDownloadCoordinator.shared.registerBackgroundTasks()
         BackgroundDownloadCoordinator.shared.resumePending()
+        PlaylistDownloadCoordinator.shared.resumeInterruptedJobs()
         // Explicit local-playlist metadata jobs are app-owned, not tied to a playlist screen.
         // The saved per-video checkpoint lets an interrupted session resume on relaunch.
         Task { await LocalPlaylistRefreshCoordinator.shared.resumePending() }

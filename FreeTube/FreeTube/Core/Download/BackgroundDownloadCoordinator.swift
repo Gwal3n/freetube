@@ -1,10 +1,11 @@
 import BackgroundTasks
 import Foundation
 import OSLog
+import UIKit
 
-/// Retains explicit download requests across suspension or a system termination. The system may
-/// launch a processing task later; each attempt resolves fresh URLs through DownloadManager.
-/// No signed YouTube URL is written into the queue or a background URL session.
+/// Retains explicit download requests across suspension or termination so a background wake can
+/// resume them. The queue stores only metadata and quality; in-flight ranges live in the system
+/// background URL session, and each attempt resolves fresh URLs through DownloadManager.
 @available(iOS 17.0, *)
 @MainActor
 final class BackgroundDownloadCoordinator {
@@ -18,10 +19,37 @@ final class BackgroundDownloadCoordinator {
     private var resumeTask: Task<Void, Never>?
     private var isRegistered = false
     private var hasScheduledRequest = false
+    private var backgroundExecutionID: UIBackgroundTaskIdentifier = .invalid
 
     private init() {
         let data = try? Data(contentsOf: Self.queueURL)
         pending = data.flatMap { try? JSONDecoder().decode([BackgroundDownloadRequest].self, from: $0) } ?? []
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.ensureBackgroundRuntime() }
+        }
+    }
+
+    func ensureBackgroundRuntime() {
+        guard !pending.isEmpty, backgroundExecutionID == .invalid else { return }
+        backgroundExecutionID = UIApplication.shared.beginBackgroundTask(withName: "FreeTubeDownloads") { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.endBackgroundRuntime()
+                self.log.notice("Finite background runtime expired; system transfer continues")
+                self.scheduleNextBackgroundTask()
+            }
+        }
+        log.info("Requested finite background runtime for \(self.pending.count, privacy: .public) downloads")
+    }
+
+    private func endBackgroundRuntime() {
+        guard backgroundExecutionID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundExecutionID)
+        backgroundExecutionID = .invalid
     }
 
     func registerBackgroundTasks() {
@@ -54,15 +82,19 @@ final class BackgroundDownloadCoordinator {
         pending.append(BackgroundDownloadRequest(video: video, quality: quality))
         save()
         scheduleNextBackgroundTask()
+        ensureBackgroundRuntime()
     }
 
     func complete(videoID: String) {
         guard pending.contains(where: { $0.video.id == videoID }) else { return }
         pending.removeAll { $0.video.id == videoID }
         save()
-        if pending.isEmpty, hasScheduledRequest {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.bgTaskIdentifier)
-            hasScheduledRequest = false
+        if pending.isEmpty {
+            if hasScheduledRequest {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.bgTaskIdentifier)
+                hasScheduledRequest = false
+            }
+            endBackgroundRuntime()
         }
     }
 
@@ -73,6 +105,7 @@ final class BackgroundDownloadCoordinator {
     /// Continue interrupted requests on a normal launch too. A running download is coalesced by
     /// DownloadManager, so this does not start a duplicate transfer.
     func resumePending() {
+        ensureBackgroundRuntime()
         guard resumeTask == nil, !pending.isEmpty else { return }
         resumeTask = Task { @MainActor [weak self] in
             guard let self else { return }

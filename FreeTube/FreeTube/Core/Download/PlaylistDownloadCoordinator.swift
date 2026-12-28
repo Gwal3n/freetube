@@ -27,12 +27,28 @@ final class PlaylistDownloadCoordinator {
     private init() {
         let stored = (try? Data(contentsOf: Self.archiveURL))
             .flatMap { try? JSONDecoder().decode([PlaylistDownloadManifest].self, from: $0) } ?? []
-        // A process exit stops transfers. Never show a stale job as actively downloading.
-        manifests = stored.map { item in
-            var item = item
-            if [.queued, .preparing, .downloading].contains(item.status) { item.status = .paused }
-            return item
+        manifests = stored
+    }
+
+    /// Background transfers survive suspension; restart jobs that were active when the process
+    /// ended or was suspended. Explicitly paused jobs stay paused.
+    func resumeInterruptedJobs() {
+        guard workTask == nil else { return }
+        var changed = false
+        for index in manifests.indices {
+            switch manifests[index].status {
+            case .queued, .preparing, .downloading:
+                if manifests[index].status != .queued {
+                    manifests[index].status = .queued
+                    manifests[index].updatedAt = .now
+                    changed = true
+                }
+            case .paused, .finished:
+                break
+            }
         }
+        if changed { persist() }
+        pump()
     }
 
     /// The same remote playlist can be opened with or without YouTubeKit's browse prefix.

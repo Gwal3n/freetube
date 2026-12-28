@@ -55,4 +55,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         log.debug("Supported orientations requested: \(orientations.rawValue, privacy: .public)")
         return orientations
     }
+
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == BackgroundTransferService.sessionIdentifier else {
+            completionHandler()
+            return
+        }
+        BackgroundTransferService.shared.handleEventsForBackgroundURLSession(completionHandler: completionHandler)
+    }
 }
