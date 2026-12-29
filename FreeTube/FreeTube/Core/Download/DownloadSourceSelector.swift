@@ -33,7 +33,7 @@ final class DownloadSourceSelector {
             let usable = result.formats.filter { $0.url != nil }
             log.info("[fallback] fetchInfoWithFormats returned \(result.formats.count, privacy: .public) formats, \(usable.count, privacy: .public) with URLs client=web")
             guard !usable.isEmpty else { return nil }
-            return FallbackDownloadSource(formats: usable, client: .web)
+            return FallbackDownloadSource(formats: usable, client: .ios)
         } catch {
             log.error("[fallback] fetchInfoWithFormats failed: \(String(describing: error), privacy: .public)")
             return nil

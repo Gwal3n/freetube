@@ -24,10 +24,12 @@ nonisolated enum MediaStreamDownloader {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if let client {
-            request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+        if client != nil || DownloadClientIdentity.inferred(from: url) != nil {
             request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
             request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        }
+        if let resolvedClient = client ?? DownloadClientIdentity.inferred(from: url) {
+            request.setValue(resolvedClient.userAgent, forHTTPHeaderField: "User-Agent")
         }
         logStreamShape(url, label: label)
         try await BackgroundTransferService.shared.download(

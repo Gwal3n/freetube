@@ -305,8 +305,9 @@ final class DownloadManager {
                 log.error("native-download[\(video.id, privacy: .public)] mux failed: \(String(describing: error), privacy: .public)")
                 throw DownloadFailure.wrapping(error)
             }
-            if DownloadFailure.wrapping(error) == .forbidden {
-                log.notice("native-download[\(video.id, privacy: .public)] authorization failed; invalidating the signed URL and resolving once more")
+            let failure = DownloadFailure.wrapping(error)
+            if failure == .forbidden || failure == .incompleteTransfer {
+                log.notice("native-download[\(video.id, privacy: .public)] transfer failed (\(String(describing: failure), privacy: .public)); invalidating signed URLs and resolving once more")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-\(quality.rawValue)")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-paired-\(quality.rawValue)")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-progressive-\(quality.rawValue)")

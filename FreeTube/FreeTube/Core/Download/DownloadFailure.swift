@@ -50,15 +50,28 @@ extension DownloadFailure: LocalizedError {
 enum DownloadClientIdentity: Sendable {
     /// `TVHTML5_SIMPLY_EMBEDDED_PLAYER` (PlayStation UA in YouTubeKitClient).
     case tvHTML5
-    /// iOS / WEB player.js formats from `VideoInfosWithDownloadFormatsResponse`.
+    /// iOS client formats from `VideoInfosWithDownloadFormatsResponse`.
+    case ios
+    /// WEB player.js formats.
     case web
 
     var userAgent: String {
         switch self {
         case .tvHTML5:
             return "Mozilla/5.0 (PlayStation; PlayStation 4/12.55) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15"
+        case .ios:
+            return "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"
         case .web:
             return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.2 Safari/605.1.15"
         }
+    }
+
+    static func inferred(from url: URL) -> DownloadClientIdentity? {
+        let client = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "c" }?.value?.uppercased() ?? ""
+        if client.hasPrefix("TVHTML5") || client == "TVHTML5_SIMPLY_EMBEDDED_PLAYER" { return .tvHTML5 }
+        if client == "IOS" { return .ios }
+        if client == "WEB" { return .web }
+        return nil
     }
 }
