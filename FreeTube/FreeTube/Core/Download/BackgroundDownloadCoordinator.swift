@@ -30,7 +30,7 @@ final class BackgroundDownloadCoordinator {
             queue: .main
         ) { [weak self] _ in
             BackgroundTransferService.shared.updateAppActive(false)
-            Task { @MainActor [weak self] in self?.ensureBackgroundRuntime() }
+            Task { @MainActor [weak self] in self?.refreshBackgroundRuntime() }
         }
         NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification,
@@ -50,7 +50,19 @@ final class BackgroundDownloadCoordinator {
 
     func ensureBackgroundRuntime() {
         guard !pending.isEmpty, backgroundExecutionID == .invalid else { return }
+        startBackgroundRuntime()
+    }
+
+    func refreshBackgroundRuntime() {
+        guard !pending.isEmpty else { return }
+        endBackgroundRuntime()
+        startBackgroundRuntime()
+    }
+
+    private func startBackgroundRuntime() {
+        guard backgroundExecutionID == .invalid else { return }
         backgroundExecutionID = UIApplication.shared.beginBackgroundTask(withName: "FreeTubeDownloads") { [weak self] in
+            BackgroundTransferService.shared.handOffForegroundTransfersToBackground()
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.endBackgroundRuntime()
@@ -58,7 +70,12 @@ final class BackgroundDownloadCoordinator {
                 self.scheduleNextBackgroundTask()
             }
         }
-        log.info("Requested finite background runtime for \(self.pending.count, privacy: .public) downloads")
+        if backgroundExecutionID == .invalid {
+            log.notice("Finite background runtime unavailable; handing off transfers")
+            BackgroundTransferService.shared.handOffForegroundTransfersToBackground()
+        } else {
+            log.info("Requested finite background runtime for \(self.pending.count, privacy: .public) downloads")
+        }
     }
 
     private func endBackgroundRuntime() {
