@@ -21,6 +21,7 @@ actor StreamURLCache {
         let originalAudioLanguageCode: String?
         let originalTitle: String?
         let mimeTypeOverride: String?
+        let availableAt: Date?
         let expiresAt: Date
         var lastAccess: UInt64
     }
@@ -43,7 +44,7 @@ actor StreamURLCache {
     func getEntry(
         videoID: String,
         formatID: String
-    ) -> (url: URL, audioURL: URL?, mediaKind: NativeStreamResult.MediaKind, storyboard: VideoStoryboard?, captionTracks: [VideoCaptionTrack], originalAudioLanguageCode: String?, originalTitle: String?, mimeTypeOverride: String?)? {
+    ) -> (url: URL, audioURL: URL?, mediaKind: NativeStreamResult.MediaKind, storyboard: VideoStoryboard?, captionTracks: [VideoCaptionTrack], originalAudioLanguageCode: String?, originalTitle: String?, mimeTypeOverride: String?, availableAt: Date?)? {
         let key = Key(videoID: videoID, formatID: formatID)
         guard var entry = entries[key] else { return nil }
         if entry.expiresAt <= .now {
@@ -53,7 +54,7 @@ actor StreamURLCache {
         accessCounter &+= 1
         entry.lastAccess = accessCounter
         entries[key] = entry
-        return (entry.url, entry.audioURL, entry.mediaKind, entry.storyboard, entry.captionTracks, entry.originalAudioLanguageCode, entry.originalTitle, entry.mimeTypeOverride)
+        return (entry.url, entry.audioURL, entry.mediaKind, entry.storyboard, entry.captionTracks, entry.originalAudioLanguageCode, entry.originalTitle, entry.mimeTypeOverride, entry.availableAt)
     }
 
     func set(
@@ -66,7 +67,8 @@ actor StreamURLCache {
         captionTracks: [VideoCaptionTrack] = [],
         originalAudioLanguageCode: String? = nil,
         originalTitle: String? = nil,
-        mimeTypeOverride: String? = nil
+        mimeTypeOverride: String? = nil,
+        availableAt: Date? = nil
     ) {
         let key = Key(videoID: videoID, formatID: formatID)
         let now = Date.now
@@ -81,6 +83,7 @@ actor StreamURLCache {
             originalAudioLanguageCode: originalAudioLanguageCode,
             originalTitle: originalTitle,
             mimeTypeOverride: mimeTypeOverride,
+            availableAt: availableAt,
             expiresAt: now.addingTimeInterval(ttl),
             lastAccess: accessCounter
         )

@@ -100,17 +100,17 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         audio: FreeTubeStreamKit.Stream?,
         selected: [VideoQuality: FreeTubeStreamKit.Stream]
     ) async {
-        let now = Date()
-        guard let audio, audio.availableAt <= now else { return }
+        guard let audio else { return }
         await cache.set(
             videoID: videoID,
             formatID: Self.downloadCacheKey(for: .audioOnly),
             url: audio.url,
             mediaKind: .direct,
             storyboard: nil,
-            mimeTypeOverride: "audio/mp4"
+            mimeTypeOverride: "audio/mp4",
+            availableAt: audio.availableAt
         )
-        for (quality, stream) in selected where stream.availableAt <= now {
+        for (quality, stream) in selected {
             await cache.set(
                 videoID: videoID,
                 formatID: Self.downloadCacheKey(for: quality),
@@ -118,7 +118,8 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
                 audioURL: audio.url,
                 mediaKind: .paired,
                 storyboard: nil,
-                mimeTypeOverride: "video/mp4"
+                mimeTypeOverride: "video/mp4",
+                availableAt: max(stream.availableAt, audio.availableAt)
             )
         }
     }
@@ -212,6 +213,12 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         let videoID = video.id
         let cacheKey = Self.downloadCacheKey(for: quality)
         if let cached = await cache.getEntry(videoID: videoID, formatID: cacheKey) {
+            if let availableAt = cached.availableAt, availableAt > Date() {
+                let delay = availableAt.timeIntervalSinceNow
+                if delay > 0 {
+                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                }
+            }
             log.debug("Native download cache hit for \(videoID, privacy: .public)/\(cacheKey, privacy: .public)")
             return NativeStreamResult(
                 url: cached.url,
@@ -247,7 +254,8 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
                 url: audio.url,
                 mediaKind: .direct,
                 storyboard: nil,
-                mimeTypeOverride: "audio/mp4"
+                mimeTypeOverride: "audio/mp4",
+                availableAt: audio.availableAt
             )
             log.info("Resolved native download audio for \(videoID, privacy: .public) bitrate=\(audio.bitrate ?? 0, privacy: .public) in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
             return NativeStreamResult(
@@ -272,7 +280,8 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             audioURL: audio.url,
             mediaKind: .paired,
             storyboard: nil,
-            mimeTypeOverride: "video/mp4"
+            mimeTypeOverride: "video/mp4",
+            availableAt: max(videoStream.availableAt, audio.availableAt)
         )
         log.info("Resolved native download paired streams for \(videoID, privacy: .public) height=\(videoStream.videoResolution ?? 0, privacy: .public) audioBitrate=\(audio.bitrate ?? 0, privacy: .public) in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
         return NativeStreamResult(
