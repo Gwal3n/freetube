@@ -3,6 +3,7 @@ import UIKit
 
 @available(iOS 17.0, *)
 struct DownloadTransferRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let snapshot: DownloadTaskSnapshot
     let onCancel: () -> Void
     let onRetry: () -> Void
@@ -50,6 +51,7 @@ struct DownloadTransferRow: View {
             let percent = max(1, Int((value * 100).rounded()))
             VStack(alignment: .leading, spacing: 2) {
                 ProgressView(value: value)
+                    .animation(reduceMotion ? nil : .linear(duration: 0.2), value: value)
                 Text("\(percent)%")
                     .font(.caption2)
                     .foregroundStyle(.secondary)

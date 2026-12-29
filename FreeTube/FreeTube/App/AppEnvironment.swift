@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Shared singletons placed into the SwiftUI environment by `FreeTubeApp`.
 /// Views observe these via `@Environment(PlayerStateManager.self)` etc.
@@ -23,6 +24,7 @@ final class AppEnvironment {
         _ = LogFileWriter.shared
         AudioSessionConfigurator.configure()
         RemoteCommandCenter.wire(to: playerStateManager)
+        BackgroundTransferService.shared.updateAppActive(UIApplication.shared.applicationState != .background)
         BackgroundTransferService.shared.start()
         BackgroundDownloadCoordinator.shared.registerBackgroundTasks()
         BackgroundDownloadCoordinator.shared.resumePending()

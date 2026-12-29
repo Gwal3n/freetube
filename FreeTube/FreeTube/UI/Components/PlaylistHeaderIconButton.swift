@@ -10,6 +10,7 @@ struct PlaylistHeaderIconButton: View {
     var glyphOffsetY: CGFloat = 0
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -44,6 +45,7 @@ struct PlaylistHeaderIconButton: View {
                 .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(4)
+                .animation(reduceMotion ? nil : .linear(duration: 0.2), value: progress)
         }
     }
 }

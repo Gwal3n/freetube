@@ -2,8 +2,8 @@ import Foundation
 import OSLog
 import UIKit
 
-/// Durable ranged transfer with 4 MB blocks staged on disk. Blocks start on a background
-/// `URLSession`, falling back to an app-owned session when the system daemon delivers nothing.
+/// Durable ranged transfer with 4 MB blocks staged on disk. Runs in an app-owned session while
+/// the app is active and hands unfinished blocks to a background `URLSession` when it isn't.
 @available(iOS 17.0, *)
 nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static let shared = BackgroundTransferService()
@@ -74,6 +74,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         var failed = false
         var blockRetries: [Int: Int] = [:]
         var dynamicTotalBytes: Int64 = 0
+        var highWaterDelivered: Int64 = 0
         var lastReportAt = Date.distantPast
         var samples: [(Date, Int64)] = []
 
@@ -105,7 +106,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     private var partialBytesByTask: [TaskKey: Int64] = [:]
     private var taskOutcomes: [TaskKey: TaskOutcome] = [:]
     private var backgroundCompletionHandler: (() -> Void)?
-    private var preferForeground = false
+    private var appIsActive = true
 
     private override init() {
         super.init()
@@ -113,6 +114,37 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     func start() {
         _ = backgroundSession
+    }
+
+    func updateAppActive(_ active: Bool) {
+        lock.lock()
+        guard appIsActive != active else {
+            lock.unlock()
+            return
+        }
+        appIsActive = active
+        let target: Transport = active ? .foreground : .background
+        var handoffs: [(waiter: Waiter, keys: [TaskKey], blocks: [Int])] = []
+        for (_, waiter) in waiters {
+            guard !waiter.failed, !waiter.isFinishing else { continue }
+            guard waiter.isPrepared else {
+                waiter.transport = target
+                continue
+            }
+            guard waiter.transport != target else { continue }
+            let switched = switchTransportLocked(waiter, to: target)
+            handoffs.append((waiter, switched.keys, switched.blocks))
+        }
+        lock.unlock()
+
+        for handoff in handoffs {
+            cancelTasks(keys: handoff.keys)
+            schedule(blocks: handoff.blocks, for: handoff.waiter)
+            finishIfReady(handoff.waiter.transferID)
+            if target == .background, !handoff.blocks.isEmpty {
+                armBackgroundWatchdog(for: handoff.waiter)
+            }
+        }
     }
 
     private var backgroundSession: URLSession {
@@ -183,6 +215,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         previous?()
         start()
         Task { @MainActor in
+            BackgroundTransferService.shared.updateAppActive(UIApplication.shared.applicationState != .background)
             BackgroundDownloadCoordinator.shared.ensureBackgroundRuntime()
             BackgroundDownloadCoordinator.shared.resumePending()
             PlaylistDownloadCoordinator.shared.resumeInterruptedJobs()
@@ -227,7 +260,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             lock.unlock()
             throw DownloadFailure.unavailable
         }
-        waiter.transport = preferForeground ? .foreground : .background
+        waiter.transport = appIsActive ? .foreground : .background
         waiters[transferID] = waiter
         lock.unlock()
 
@@ -240,7 +273,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                     if active { waiter.continuation = continuation }
                     lock.unlock()
                     if active {
-                        Task { await self.prepare(waiter) }
+                        Task { self.prepare(waiter) }
                     } else {
                         continuation.resume(throwing: CancellationError())
                     }
@@ -263,7 +296,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     // MARK: - Preparation + scheduling
 
-    private func prepare(_ waiter: Waiter) async {
+    private func prepare(_ waiter: Waiter) {
         do {
             try FileManager.default.createDirectory(at: waiter.stagingDirectory, withIntermediateDirectories: true)
             if let values = try? waiter.stagingDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
@@ -275,7 +308,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             let isWholeFile = totalBytes <= 0
             let totalBlocks = isWholeFile ? 1 : Int((totalBytes + blockSize - 1) / blockSize)
 
-            await cancelExistingTasks(for: waiter.transferID)
+            cancelExistingTasks(for: waiter.transferID)
 
             var blocksToSchedule: [Int] = []
             var initialProgress: DownloadTransferProgress?
@@ -305,6 +338,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                 }
             }
             waiter.completedBytes = completed
+            waiter.highWaterDelivered = completed
             waiter.remaining = remaining
             waiter.samples = [(Date(), completed)]
 
@@ -402,7 +436,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     private func switchToForegroundIfStalled(_ waiter: Waiter) {
         lock.lock()
-        guard waiters[waiter.transferID] === waiter,
+        guard appIsActive,
+              waiters[waiter.transferID] === waiter,
               !waiter.failed,
               !waiter.isFinishing,
               waiter.transport == .background else {
@@ -420,17 +455,17 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             lock.unlock()
             return
         }
-        let switched = switchToForegroundLocked(waiter)
+        let switched = switchTransportLocked(waiter, to: .foreground)
         lock.unlock()
         log.notice("[\(waiter.label, privacy: .public)] background session silent; switching to foreground")
         cancelTasks(keys: switched.keys)
         schedule(blocks: switched.blocks, for: waiter)
+        finishIfReady(waiter.transferID)
     }
 
     /// Assumes `lock` is held. Returns the tasks to cancel and blocks to reschedule.
-    private func switchToForegroundLocked(_ waiter: Waiter) -> (keys: [TaskKey], blocks: [Int]) {
-        waiter.transport = .foreground
-        preferForeground = true
+    private func switchTransportLocked(_ waiter: Waiter, to target: Transport) -> (keys: [TaskKey], blocks: [Int]) {
+        waiter.transport = target
         waiter.blockRetries.removeAll()
         waiter.reservedBlocks.removeAll()
         var keys: [TaskKey] = []
@@ -440,9 +475,33 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             partialBytesByTask[key] = nil
             taskOutcomes[key] = nil
         }
+        reconcileCompletedBlocksLocked(waiter)
+        waiter.samples = [(Date(), waiter.completedBytes)]
         let blocks = waiter.remaining.sorted()
-        log.notice("[\(waiter.label, privacy: .public)] switching \(blocks.count, privacy: .public) blocks to foreground transfer")
+        let name = target == .foreground ? "foreground" : "background"
+        log.notice("[\(waiter.label, privacy: .public)] switching \(blocks.count, privacy: .public) blocks to \(name, privacy: .public) transfer")
         return (keys, blocks)
+    }
+
+    private func reconcileCompletedBlocksLocked(_ waiter: Waiter) {
+        if waiter.isWholeFile {
+            guard waiter.remaining.contains(0) else { return }
+            let source = Self.blockFileURL(waiter.stagingDirectory, index: 0, isWholeFile: true)
+            if let size = Self.fileSize(source), size > 0 {
+                waiter.remaining.remove(0)
+                waiter.completedBytes += size
+            }
+            return
+        }
+        for index in Array(waiter.remaining) {
+            let expected = Self.expectedLength(
+                index: index, totalBytes: waiter.totalBytes, blockSize: waiter.blockSize, isWholeFile: false
+            )
+            let source = Self.blockFileURL(waiter.stagingDirectory, index: index, isWholeFile: false)
+            guard let size = Self.fileSize(source), size == expected else { continue }
+            waiter.remaining.remove(index)
+            waiter.completedBytes += expected
+        }
     }
 
     // MARK: - URLSessionDownloadDelegate
@@ -480,6 +539,16 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         let taskID = downloadTask.taskIdentifier
         let key = TaskKey(transport: transport(for: session), taskID: taskID)
         guard let info = Self.decodeTaskInfo(downloadTask.taskDescription) else { return }
+        lock.lock()
+        guard taskInfoByID[key]?.transferID == info.transferID,
+              let waiter = waiters[info.transferID],
+              waiter.isPrepared,
+              !waiter.failed,
+              !waiter.isFinishing,
+              waiter.reservedBlocks[info.blockIndex] == key else {
+            lock.unlock()
+            return
+        }
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? -1
         let size = Self.fileSize(location) ?? 0
         let validStatus = info.isWholeFile ? (200..<300).contains(status) : status == 206
@@ -491,8 +560,9 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             } else {
                 failure = info.isWholeFile ? .unavailable : .incompleteTransfer
             }
+            taskOutcomes[key] = .failure(failure)
+            lock.unlock()
             log.error("[\(info.transferID, privacy: .public)] block \(info.blockIndex, privacy: .public) invalid response status=\(status, privacy: .public) size=\(size, privacy: .public) expected=\(info.expectedLength, privacy: .public) whole=\(info.isWholeFile, privacy: .public)")
-            recordOutcome(.failure(failure), key: key)
             return
         }
 
@@ -502,10 +572,11 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: location, to: destination)
-            recordOutcome(.success(info.isWholeFile ? size : info.expectedLength), key: key)
+            taskOutcomes[key] = .success(info.isWholeFile ? size : info.expectedLength)
         } catch {
-            recordOutcome(.failure(.incompleteTransfer), key: key)
+            taskOutcomes[key] = .failure(.incompleteTransfer)
         }
+        lock.unlock()
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -553,10 +624,16 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                 return
             }
             if failure != .forbidden, waiter.transport == .background {
-                let switched = switchToForegroundLocked(waiter)
+                if appIsActive {
+                    let switched = switchTransportLocked(waiter, to: .foreground)
+                    lock.unlock()
+                    cancelTasks(keys: switched.keys)
+                    schedule(blocks: switched.blocks, for: waiter)
+                    finishIfReady(info.transferID)
+                    return
+                }
+                waiter.reservedBlocks.removeValue(forKey: info.blockIndex)
                 lock.unlock()
-                cancelTasks(keys: switched.keys)
-                schedule(blocks: switched.blocks, for: waiter)
                 return
             }
             guard !waiter.failed, !waiter.isFinishing else {
@@ -719,27 +796,14 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         }
     }
 
-    private func recordOutcome(_ outcome: TaskOutcome, key: TaskKey) {
-        lock.lock()
-        taskOutcomes[key] = outcome
-        lock.unlock()
-    }
-
-    private func cancelExistingTasks(for transferID: String) async {
+    private func cancelExistingTasks(for transferID: String) {
         for session in [backgroundSession, foregroundSession] {
-            let tasks = await allTasks(on: session)
-            for task in tasks {
-                guard let info = Self.decodeTaskInfo(task.taskDescription),
-                      info.transferID == transferID else { continue }
-                task.cancel()
-            }
-        }
-    }
-
-    private func allTasks(on session: URLSession) async -> [URLSessionTask] {
-        await withCheckedContinuation { continuation in
             session.getAllTasks { tasks in
-                continuation.resume(returning: tasks)
+                for task in tasks {
+                    guard let info = Self.decodeTaskInfo(task.taskDescription),
+                          info.transferID == transferID else { continue }
+                    task.cancel()
+                }
             }
         }
     }
@@ -753,7 +817,9 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         for (key, info) in taskInfoByID where info.transferID == waiter.transferID {
             partial += partialBytesByTask[key] ?? 0
         }
-        let delivered = waiter.completedBytes + partial
+        let actualDelivered = waiter.completedBytes + partial
+        waiter.highWaterDelivered = max(waiter.highWaterDelivered, actualDelivered)
+        let delivered = waiter.highWaterDelivered
         let total: Int64
         if waiter.totalBytes > 0 {
             total = waiter.totalBytes
@@ -763,7 +829,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             total = 0
         }
 
-        waiter.samples.append((now, delivered))
+        waiter.samples.append((now, actualDelivered))
         while let first = waiter.samples.first, now.timeIntervalSince(first.0) > 5 {
             waiter.samples.removeFirst()
         }
@@ -772,7 +838,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         if let first = waiter.samples.first, waiter.samples.count > 1 {
             let seconds = now.timeIntervalSince(first.0)
             if seconds > 0.25 {
-                bytesPerSecond = max(0, Double(delivered - first.1) / seconds)
+                bytesPerSecond = max(0, Double(actualDelivered - first.1) / seconds)
                 if bytesPerSecond > 0, total > 0, delivered < total {
                     secondsRemaining = Double(total - delivered) / bytesPerSecond
                 }

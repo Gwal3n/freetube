@@ -251,6 +251,7 @@ struct DownloadDetailsSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let transferProgress {
                     ProgressView(value: transferProgress)
+                        .animation(reduceMotion ? nil : .linear(duration: 0.2), value: transferProgress)
                     Text(verbatim: "\(max(1, Int((transferProgress * 100).rounded())))%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)

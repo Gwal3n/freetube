@@ -4,6 +4,7 @@ import Kingfisher
 /// One calm transfer/library row for the entire playlist, never one row per member video.
 @available(iOS 17.0, *)
 struct DownloadedPlaylistRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let manifest: PlaylistDownloadManifest
     let downloadedCount: Int
     let currentVideoTitle: String?
@@ -43,6 +44,7 @@ struct DownloadedPlaylistRow: View {
                             .lineLimit(1)
                         if isActive, !manifest.videos.isEmpty, !isRemoving {
                             ProgressView(value: overallProgress)
+                                .animation(reduceMotion ? nil : .linear(duration: 0.2), value: overallProgress)
                                 .tint(Color.primary)
                         }
                     }

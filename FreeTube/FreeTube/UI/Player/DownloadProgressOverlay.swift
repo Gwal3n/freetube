@@ -3,6 +3,7 @@ import SwiftUI
 /// Long-running transfer feedback and terminal playback errors over the artwork. Brief startup
 @available(iOS 17.0, *)
 struct DownloadProgressOverlay: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: PlayerStateManager.LoadState
     let allowsRetry: Bool
     let onRetry: () -> Void
@@ -48,6 +49,7 @@ struct DownloadProgressOverlay: View {
                 }
                 if let progress {
                     ProgressView(value: progress)
+                        .animation(reduceMotion ? nil : .linear(duration: 0.2), value: progress)
                         .tint(.white)
                         .frame(maxWidth: 220)
                         .accessibilityLabel("Download progress")

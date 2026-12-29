@@ -29,7 +29,22 @@ final class BackgroundDownloadCoordinator {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            BackgroundTransferService.shared.updateAppActive(false)
             Task { @MainActor [weak self] in self?.ensureBackgroundRuntime() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            BackgroundTransferService.shared.updateAppActive(true)
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            BackgroundTransferService.shared.updateAppActive(true)
         }
     }
 
