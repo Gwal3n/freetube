@@ -39,39 +39,28 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         return await sourceCaptionTracks(from: youtube, videoID: videoID)
     }
 
+    static func downloadCacheKey(for quality: VideoQuality) -> String {
+        "download-\(quality.rawValue)"
+    }
+
     func estimatedSizes(for video: Video) async -> [VideoQuality: Int64] {
         let startedAt = Date()
-        let youtube = YouTube(videoID: video.id, methods: [.local])
+        let videoID = video.id
         let streams: [FreeTubeStreamKit.Stream]
         do {
-            streams = try await youtube.streams
+            streams = try await NativeStreamExtractionCoordinator.shared.streams(for: videoID)
         } catch {
             let nsError = error as NSError
-            log.notice("Size estimate extraction failed for \(video.id, privacy: .public): \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
+            log.notice("Size estimate extraction failed for \(videoID, privacy: .public): \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
             return [:]
         }
-        logLegacyClientOutcomes(from: youtube, videoID: video.id)
         let duration = video.duration
-        let audio = streams.filterAudioOnly()
-            .filter { $0.isNativelyPlayable && ($0.fileExtension == .m4a || $0.fileExtension == .mp4) }
-            .highestAudioBitrateStream()
-        let videos = streams.filterVideoOnly()
-            .filter { $0.isNativelyPlayable && $0.fileExtension == .mp4 }
+        let audio = bestAudioStream(from: streams)
         var selected: [VideoQuality: FreeTubeStreamKit.Stream] = [:]
         for quality in VideoQuality.allCases where quality != .audioOnly {
             guard let cap = quality.heightCap,
-                  let video = videos.filter({ ($0.videoResolution ?? .max) <= cap }).sorted(by: {
-                      let leftHeight = $0.videoResolution ?? 0
-                      let rightHeight = $1.videoResolution ?? 0
-                      if leftHeight != rightHeight { return leftHeight > rightHeight }
-                      let leftAVC: Bool
-                      if case .some(.avc1) = $0.videoCodec { leftAVC = true } else { leftAVC = false }
-                      let rightAVC: Bool
-                      if case .some(.avc1) = $1.videoCodec { rightAVC = true } else { rightAVC = false }
-                      if leftAVC != rightAVC { return leftAVC }
-                      return ($0.bitrate ?? 0) > ($1.bitrate ?? 0)
-                  }).first else { continue }
-            selected[quality] = video
+                  let stream = bestVideoStream(from: streams, heightCap: cap) else { continue }
+            selected[quality] = stream
         }
         var streamsToMeasure = Dictionary(selected.values.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
         if let audio { streamsToMeasure[audio.url] = audio }
@@ -93,14 +82,72 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         var sizes: [VideoQuality: Int64] = [:]
         if let audio, let audioBytes = measured[audio.url] {
             sizes[.audioOnly] = audioBytes
-            for (quality, video) in selected {
-                guard let videoBytes = measured[video.url] else { continue }
+            for (quality, stream) in selected {
+                guard let videoBytes = measured[stream.url] else { continue }
                 let (total, overflow) = videoBytes.addingReportingOverflow(audioBytes)
                 if !overflow { sizes[quality] = total }
             }
         }
-        log.info("Estimated download sizes for \(video.id, privacy: .public): \(sizes.count, privacy: .public) qualities in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
+        if !Task.isCancelled {
+            await cacheDownloadSources(videoID: videoID, audio: audio, selected: selected)
+        }
+        log.info("Estimated download sizes for \(videoID, privacy: .public): \(sizes.count, privacy: .public) qualities in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
         return sizes
+    }
+
+    private func cacheDownloadSources(
+        videoID: String,
+        audio: FreeTubeStreamKit.Stream?,
+        selected: [VideoQuality: FreeTubeStreamKit.Stream]
+    ) async {
+        let now = Date()
+        guard let audio, audio.availableAt <= now else { return }
+        await cache.set(
+            videoID: videoID,
+            formatID: Self.downloadCacheKey(for: .audioOnly),
+            url: audio.url,
+            mediaKind: .direct,
+            storyboard: nil,
+            mimeTypeOverride: "audio/mp4"
+        )
+        for (quality, stream) in selected where stream.availableAt <= now {
+            await cache.set(
+                videoID: videoID,
+                formatID: Self.downloadCacheKey(for: quality),
+                url: stream.url,
+                audioURL: audio.url,
+                mediaKind: .paired,
+                storyboard: nil,
+                mimeTypeOverride: "video/mp4"
+            )
+        }
+    }
+
+    private func bestAudioStream(from streams: [FreeTubeStreamKit.Stream]) -> FreeTubeStreamKit.Stream? {
+        streams.filterAudioOnly()
+            .filter { $0.isNativelyPlayable && ($0.fileExtension == .m4a || $0.fileExtension == .mp4) }
+            .highestAudioBitrateStream()
+    }
+
+    private func bestVideoStream(
+        from streams: [FreeTubeStreamKit.Stream],
+        heightCap: Int
+    ) -> FreeTubeStreamKit.Stream? {
+        streams.filterVideoOnly()
+            .filter { $0.isNativelyPlayable && $0.fileExtension == .mp4 }
+            .filter { ($0.videoResolution ?? .max) <= heightCap }
+            .sorted {
+                let leftHeight = $0.videoResolution ?? 0
+                let rightHeight = $1.videoResolution ?? 0
+                if leftHeight != rightHeight { return leftHeight > rightHeight }
+                let leftAVC: Bool
+                if case .some(.avc1) = $0.videoCodec { leftAVC = true } else { leftAVC = false }
+                let rightAVC: Bool
+                if case .some(.avc1) = $1.videoCodec { rightAVC = true } else { rightAVC = false }
+                if leftAVC != rightAVC { return leftAVC }
+                return ($0.bitrate ?? 0) > ($1.bitrate ?? 0)
+            }
+            .first
     }
 
     private static func bytes(of stream: FreeTubeStreamKit.Stream, duration: TimeInterval?) -> Int64? {
@@ -158,6 +205,83 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
             log.notice("Native paired extraction failed for \(videoID, privacy: .public): \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
             throw YouTubeServiceError.streamExtractionFailed
         }
+    }
+
+    func resolveForDownload(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
+        guard !video.isLive else { throw YouTubeServiceError.streamExtractionFailed }
+        let videoID = video.id
+        let cacheKey = Self.downloadCacheKey(for: quality)
+        if let cached = await cache.getEntry(videoID: videoID, formatID: cacheKey) {
+            log.debug("Native download cache hit for \(videoID, privacy: .public)/\(cacheKey, privacy: .public)")
+            return NativeStreamResult(
+                url: cached.url,
+                audioURL: cached.audioURL,
+                mediaKind: cached.mediaKind,
+                storyboard: cached.storyboard,
+                captionTracks: cached.captionTracks,
+                originalAudioLanguageCode: cached.originalAudioLanguageCode,
+                originalTitle: cached.originalTitle,
+                mimeTypeOverride: cached.mimeTypeOverride
+            )
+        }
+        let startedAt = Date()
+        let streams: [FreeTubeStreamKit.Stream]
+        do {
+            streams = try await NativeStreamExtractionCoordinator.shared.streams(for: videoID)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let nsError = error as NSError
+            log.notice("Native download extraction failed for \(videoID, privacy: .public): \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
+            throw YouTubeServiceError.streamExtractionFailed
+        }
+        if quality == .audioOnly {
+            guard let audio = bestAudioStream(from: streams) else {
+                log.notice("Native extractor returned no download audio for \(videoID, privacy: .public)")
+                throw YouTubeServiceError.streamExtractionFailed
+            }
+            try await audio.waitUntilAvailable()
+            await cache.set(
+                videoID: videoID,
+                formatID: cacheKey,
+                url: audio.url,
+                mediaKind: .direct,
+                storyboard: nil,
+                mimeTypeOverride: "audio/mp4"
+            )
+            log.info("Resolved native download audio for \(videoID, privacy: .public) bitrate=\(audio.bitrate ?? 0, privacy: .public) in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
+            return NativeStreamResult(
+                url: audio.url,
+                mediaKind: .direct,
+                storyboard: nil,
+                mimeTypeOverride: "audio/mp4"
+            )
+        }
+        let heightCap = quality.heightCap ?? 1080
+        guard let videoStream = bestVideoStream(from: streams, heightCap: heightCap),
+              let audio = bestAudioStream(from: streams) else {
+            log.notice("Native extractor returned no download MP4/M4A pair for \(videoID, privacy: .public)")
+            throw YouTubeServiceError.streamExtractionFailed
+        }
+        try await videoStream.waitUntilAvailable()
+        try await audio.waitUntilAvailable()
+        await cache.set(
+            videoID: videoID,
+            formatID: cacheKey,
+            url: videoStream.url,
+            audioURL: audio.url,
+            mediaKind: .paired,
+            storyboard: nil,
+            mimeTypeOverride: "video/mp4"
+        )
+        log.info("Resolved native download paired streams for \(videoID, privacy: .public) height=\(videoStream.videoResolution ?? 0, privacy: .public) audioBitrate=\(audio.bitrate ?? 0, privacy: .public) in \(Date().timeIntervalSince(startedAt), privacy: .public)s")
+        return NativeStreamResult(
+            url: videoStream.url,
+            audioURL: audio.url,
+            mediaKind: .paired,
+            storyboard: nil,
+            mimeTypeOverride: "video/mp4"
+        )
     }
 
     private func resolve(video: Video, quality: VideoQuality, progressiveOnly: Bool) async throws -> NativeStreamResult {
@@ -322,24 +446,8 @@ nonisolated final class NativeStreamService: NativeStreamServicing, @unchecked S
         quality: VideoQuality, cacheKey: String, includeMetadata: Bool, startedAt: Date
     ) async throws -> NativeStreamResult {
         let heightCap = quality.heightCap ?? 1080
-        let video = streams.filterVideoOnly()
-            .filter { $0.isNativelyPlayable && $0.fileExtension == .mp4 }
-            .filter { ($0.videoResolution ?? .max) <= heightCap }
-            .sorted {
-                let leftHeight = $0.videoResolution ?? 0
-                let rightHeight = $1.videoResolution ?? 0
-                if leftHeight != rightHeight { return leftHeight > rightHeight }
-                let leftAVC: Bool
-                if case .some(.avc1) = $0.videoCodec { leftAVC = true } else { leftAVC = false }
-                let rightAVC: Bool
-                if case .some(.avc1) = $1.videoCodec { rightAVC = true } else { rightAVC = false }
-                if leftAVC != rightAVC { return leftAVC }
-                return ($0.bitrate ?? 0) > ($1.bitrate ?? 0)
-            }
-            .first
-        let audio = streams.filterAudioOnly()
-            .filter { $0.isNativelyPlayable && ($0.fileExtension == .m4a || $0.fileExtension == .mp4) }
-            .highestAudioBitrateStream()
+        let video = bestVideoStream(from: streams, heightCap: heightCap)
+        let audio = bestAudioStream(from: streams)
         guard let video, let audio else {
             log.notice("Native extractor returned no native MP4/M4A pair for \(videoID, privacy: .public)")
             throw YouTubeServiceError.streamExtractionFailed

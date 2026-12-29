@@ -311,6 +311,7 @@ final class DownloadManager {
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-\(quality.rawValue)")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-paired-\(quality.rawValue)")
                 await StreamURLCache.shared.remove(videoID: video.id, formatID: "native-progressive-\(quality.rawValue)")
+                await StreamURLCache.shared.remove(videoID: video.id, formatID: NativeStreamService.downloadCacheKey(for: quality))
                 do {
                     let refreshed = try await sourceSelector.nativeSource(video: video, quality: quality)
                     try await downloadResolvedSource(

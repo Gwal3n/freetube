@@ -44,9 +44,7 @@ final class DownloadSourceSelector {
     /// it arrives as MPEG-TS, which AVFoundation cannot write to a file.
     func nativeSource(video: Video, quality: VideoQuality) async throws -> NativeStreamResult {
         let service = NativeStreamService()
-        let source = quality == .audioOnly
-            ? try await service.resolveProgressive(video: video, quality: quality)
-            : try await service.resolvePaired(video: video, quality: quality)
+        let source = try await service.resolveForDownload(video: video, quality: quality)
         log.info("native-download[\(video.id, privacy: .public)] source=\(String(describing: source.mediaKind), privacy: .public)")
         return source
     }
