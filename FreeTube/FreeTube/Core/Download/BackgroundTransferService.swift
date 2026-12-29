@@ -8,7 +8,16 @@ import UIKit
 @available(iOS 17.0, *)
 nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static let shared = BackgroundTransferService()
-    static let sessionIdentifier = "com.leshko.freetube.bg-transfers"
+    private static let legacySessionIdentifier = "com.leshko.freetube.bg-transfers"
+    /// A background session stays bound to the app container that created it. Reusing one fixed
+    /// identifier across reinstalls or resigns leaves the daemon pointing at a stale container, and
+    /// completed tasks then fail with `NSURLErrorCannotCreateFile` (-3000). Keying the identifier
+    /// to the current container's UUID gives each container a fresh, matching session.
+    static let sessionIdentifier: String = {
+        let container = AppDirectories.documents.deletingLastPathComponent().lastPathComponent
+        let suffix = String(container.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(64))
+        return "\(legacySessionIdentifier).\(suffix.isEmpty ? "default" : suffix)"
+    }()
     private static let blockSize: Int64 = 4 * 1_024 * 1_024
 
     private struct TaskInfo: Codable, Sendable {
@@ -94,7 +103,21 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     }
 
     func start() {
+        cleanUpLegacySessionIfNeeded()
         _ = session
+    }
+
+    private func cleanUpLegacySessionIfNeeded() {
+        let key = "com.leshko.freetube.bgLegacySessionCleaned.\(Self.sessionIdentifier)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let legacy = URLSession(
+            configuration: .background(withIdentifier: Self.legacySessionIdentifier),
+            delegate: nil,
+            delegateQueue: nil
+        )
+        legacy.invalidateAndCancel()
+        log.notice("Invalidated legacy background session")
     }
 
     private var session: URLSession {
@@ -117,6 +140,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         queue.maxConcurrentOperationCount = 1
         let created = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
         sessionInstance = created
+        log.info("Background session ready id=\(Self.sessionIdentifier, privacy: .public)")
         return created
     }
 
@@ -212,6 +236,10 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     private func prepare(_ waiter: Waiter) async {
         do {
             try FileManager.default.createDirectory(at: waiter.stagingDirectory, withIntermediateDirectories: true)
+            if let values = try? waiter.stagingDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+               let capacity = values.volumeAvailableCapacityForImportantUsage {
+                log.info("[\(waiter.label, privacy: .public)] free storage \(capacity, privacy: .public) bytes")
+            }
             let totalBytes = waiter.totalBytes
             let blockSize = Self.blockSize
             let isWholeFile = totalBytes <= 0
@@ -739,11 +767,13 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                     throw DownloadFailure.incompleteTransfer
                 }
                 let input = try FileHandle(forReadingFrom: source)
-                defer { try? input.close() }
                 while let chunk = try input.read(upToCount: 1_048_576), !chunk.isEmpty {
                     try output.write(contentsOf: chunk)
                     written += Int64(chunk.count)
                 }
+                try input.close()
+                // Reclaim each staged block as it is appended so peak usage stays near one copy.
+                try? fm.removeItem(at: source)
             }
             try output.synchronize()
             guard written == job.totalBytes else { throw DownloadFailure.incompleteTransfer }
