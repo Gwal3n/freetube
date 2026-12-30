@@ -28,7 +28,9 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         let taskID: Int
     }
 
+    private static let launchID = UUID()
     private struct TaskInfo: Codable, Sendable {
+        let launchID: UUID?
         let transferID: String
         let blockIndex: Int
         let start: Int64
@@ -119,7 +121,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     private var appIsActive = true
 
     private override init() {
-        if UserDefaults.standard.bool(forKey: Self.backgroundFailedKey) {
+        if let failedAt = UserDefaults.standard.object(forKey: Self.backgroundFailedKey) as? Date,
+           (0..<3600).contains(-failedAt.timeIntervalSinceNow) {
             backgroundHealth = .failed
         }
         super.init()
@@ -451,6 +454,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                 expected = end - start + 1
             }
             let info = TaskInfo(
+                launchID: Self.launchID,
                 transferID: waiter.transferID,
                 blockIndex: index,
                 start: start,
@@ -511,11 +515,22 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         error.domain == NSURLErrorDomain && [-3000, -3001, -3002, -3003].contains(error.code)
     }
 
+    private static func fileFailure(_ error: NSError) -> String {
+        var codes = ["\(error.domain)/\(error.code)"]
+        var cause = error
+        for _ in 0..<4 {
+            guard let next = cause.userInfo[NSUnderlyingErrorKey] as? NSError else { break }
+            codes.append("\(next.domain)/\(next.code)")
+            cause = next
+        }
+        return codes.joined(separator: " -> ")
+    }
+
     private func markBackgroundSessionFailedLocked(reason: String) {
         guard backgroundHealth != .failed else { return }
         backgroundHealth = .failed
         backgroundProbeTaskID = nil
-        UserDefaults.standard.set(true, forKey: Self.backgroundFailedKey)
+        UserDefaults.standard.set(Date(), forKey: Self.backgroundFailedKey)
         log.notice("Background session unavailable: \(reason, privacy: .public)")
     }
 
@@ -581,7 +596,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         if let error {
             let nsError = error as NSError
             if Self.isBackgroundFileError(nsError) {
-                markBackgroundSessionFailed(reason: "probe error \(nsError.code)")
+                markBackgroundSessionFailed(reason: "probe error \(Self.fileFailure(nsError))")
             } else {
                 lock.lock()
                 if backgroundProbeTaskID == key.taskID { backgroundProbeTaskID = nil }
@@ -794,7 +809,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
                 let nsError = error as NSError
                 log.error("[\(info.transferID, privacy: .public)] block \(info.blockIndex, privacy: .public) failed error=\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public) status=\(status, privacy: .public)")
                 if key.transport == .background, Self.isBackgroundFileError(nsError) {
-                    markBackgroundSessionFailedLocked(reason: "block error \(nsError.code)")
+                    markBackgroundSessionFailedLocked(reason: "block error \(Self.fileFailure(nsError))")
                 }
             }
             if failure != .forbidden, key.transport == .foreground, !appIsActive {
@@ -1002,13 +1017,11 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     }
 
     private func cancelExistingTasks(for transferID: String) {
-        for session in [backgroundSession, foregroundSession] {
-            session.getAllTasks { tasks in
-                for task in tasks {
-                    guard let info = Self.decodeTaskInfo(task.taskDescription),
-                          info.transferID == transferID else { continue }
-                    task.cancel()
-                }
+        backgroundSession.getAllTasks { tasks in
+            for task in tasks {
+                guard let info = Self.decodeTaskInfo(task.taskDescription),
+                      info.transferID == transferID, info.launchID != Self.launchID else { continue }
+                task.cancel()
             }
         }
     }
