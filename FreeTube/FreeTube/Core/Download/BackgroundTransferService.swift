@@ -101,6 +101,14 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     private let lock = NSLock()
     private let log = AppLog(subsystem: "com.leshko.freetube", category: "BGTransfer")
+    private static let backgroundFailedKey = "com.leshko.freetube.backgroundSessionFailed.v1"
+    private enum BackgroundHealth {
+        case unknown
+        case healthy
+        case failed
+    }
+    private var backgroundHealth: BackgroundHealth = .unknown
+    private var backgroundProbeTaskID: Int?
     private var backgroundSessionInstance: URLSession?
     private var foregroundSessionInstance: URLSession?
     private var waiters: [String: Waiter] = [:]
@@ -111,6 +119,9 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     private var appIsActive = true
 
     private override init() {
+        if UserDefaults.standard.bool(forKey: Self.backgroundFailedKey) {
+            backgroundHealth = .failed
+        }
         super.init()
     }
 
@@ -126,23 +137,25 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         }
         appIsActive = active
         if !active {
-            for (_, waiter) in waiters where !waiter.failed && !waiter.isFinishing && !waiter.isPrepared {
-                waiter.transport = .background
-            }
             lock.unlock()
             return
         }
         let target: Transport = .foreground
         var handoffs: [(waiter: Waiter, keys: [TaskKey], blocks: [Int])] = []
+        var resumedWaiters: [Waiter] = []
         for (_, waiter) in waiters {
             guard !waiter.failed, !waiter.isFinishing else { continue }
             guard waiter.isPrepared else {
                 waiter.transport = target
                 continue
             }
-            guard waiter.transport != target else { continue }
-            let switched = switchTransportLocked(waiter, to: target)
-            handoffs.append((waiter, switched.keys, switched.blocks))
+            if waiter.transport != target {
+                let switched = switchTransportLocked(waiter, to: target)
+                handoffs.append((waiter, switched.keys, switched.blocks))
+            } else if !waiter.parkedBlocks.isEmpty {
+                waiter.parkedBlocks.removeAll()
+                resumedWaiters.append(waiter)
+            }
         }
         lock.unlock()
 
@@ -151,12 +164,21 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             scheduleAvailable(for: handoff.waiter)
             finishIfReady(handoff.waiter.transferID)
         }
+        for waiter in resumedWaiters {
+            scheduleAvailable(for: waiter)
+            finishIfReady(waiter.transferID)
+        }
     }
 
     func handOffForegroundTransfersToBackground() {
         lock.lock()
         guard !appIsActive else {
             lock.unlock()
+            return
+        }
+        guard backgroundHealth == .healthy else {
+            lock.unlock()
+            log.notice("Background session unavailable; keeping transfers in foreground")
             return
         }
         var handoffs: [(waiter: Waiter, keys: [TaskKey], blocks: [Int])] = []
@@ -295,7 +317,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             lock.unlock()
             throw DownloadFailure.unavailable
         }
-        waiter.transport = appIsActive ? .foreground : .background
+        waiter.transport = (appIsActive || backgroundHealth != .healthy) ? .foreground : .background
         waiters[transferID] = waiter
         lock.unlock()
 
@@ -388,6 +410,9 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             lock.unlock()
 
             if let initialProgress { waiter.onProgress(initialProgress) }
+            if transport == .foreground {
+                startBackgroundProbeIfNeeded(with: waiter.request)
+            }
             scheduleAvailable(for: waiter)
             finishIfReady(waiter.transferID)
             if transport == .background, !remaining.isEmpty {
@@ -480,6 +505,107 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             guard let self, let waiter else { return }
             self.switchToForegroundIfStalled(waiter)
         }
+    }
+
+    private static func isBackgroundFileError(_ error: NSError) -> Bool {
+        error.domain == NSURLErrorDomain && [-3000, -3001, -3002, -3003].contains(error.code)
+    }
+
+    private func markBackgroundSessionFailedLocked(reason: String) {
+        guard backgroundHealth != .failed else { return }
+        backgroundHealth = .failed
+        backgroundProbeTaskID = nil
+        UserDefaults.standard.set(true, forKey: Self.backgroundFailedKey)
+        log.notice("Background session unavailable: \(reason, privacy: .public)")
+    }
+
+    private func markBackgroundSessionFailed(reason: String) {
+        lock.lock()
+        markBackgroundSessionFailedLocked(reason: reason)
+        lock.unlock()
+    }
+
+    private func startBackgroundProbeIfNeeded(with request: URLRequest) {
+        lock.lock()
+        guard backgroundHealth == .unknown, backgroundProbeTaskID == nil else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
+        var probe = request
+        probe.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        probe.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let task = backgroundSession.downloadTask(with: probe)
+
+        lock.lock()
+        guard backgroundHealth == .unknown, backgroundProbeTaskID == nil else {
+            lock.unlock()
+            task.cancel()
+            return
+        }
+        backgroundProbeTaskID = task.taskIdentifier
+        lock.unlock()
+        task.resume()
+        log.info("Probing background session")
+
+        Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            self?.backgroundProbeTimedOut(taskID: task.taskIdentifier)
+        }
+    }
+
+    private func backgroundProbeTimedOut(taskID: Int) {
+        lock.lock()
+        guard backgroundProbeTaskID == taskID, backgroundHealth == .unknown else {
+            lock.unlock()
+            return
+        }
+        backgroundProbeTaskID = nil
+        lock.unlock()
+        log.notice("Background session probe timed out")
+        backgroundSession.getAllTasks { tasks in
+            for task in tasks where task.taskIdentifier == taskID {
+                task.cancel()
+            }
+        }
+    }
+
+    private func handleBackgroundProbeCompletion(key: TaskKey, response: URLResponse?, error: Error?) -> Bool {
+        lock.lock()
+        guard backgroundProbeTaskID == key.taskID else {
+            lock.unlock()
+            return false
+        }
+        lock.unlock()
+        if let error {
+            let nsError = error as NSError
+            if Self.isBackgroundFileError(nsError) {
+                markBackgroundSessionFailed(reason: "probe error \(nsError.code)")
+            } else {
+                lock.lock()
+                if backgroundProbeTaskID == key.taskID { backgroundProbeTaskID = nil }
+                lock.unlock()
+            }
+            return true
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard status == 206 || (200..<300).contains(status) else {
+            lock.lock()
+            if backgroundProbeTaskID == key.taskID { backgroundProbeTaskID = nil }
+            lock.unlock()
+            return true
+        }
+        lock.lock()
+        guard backgroundProbeTaskID == key.taskID else {
+            lock.unlock()
+            return true
+        }
+        backgroundHealth = .healthy
+        backgroundProbeTaskID = nil
+        lock.unlock()
+        log.info("Background session probe succeeded")
+        return true
     }
 
     private func switchToForegroundIfStalled(_ waiter: Waiter) {
@@ -632,6 +758,10 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let key = TaskKey(transport: transport(for: session), taskID: task.taskIdentifier)
+        if key.transport == .background,
+           handleBackgroundProbeCompletion(key: key, response: task.response, error: error) {
+            return
+        }
         lock.lock()
         let storedInfo = taskInfoByID.removeValue(forKey: key)
         partialBytesByTask.removeValue(forKey: key)
@@ -663,6 +793,24 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             if let error {
                 let nsError = error as NSError
                 log.error("[\(info.transferID, privacy: .public)] block \(info.blockIndex, privacy: .public) failed error=\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public) status=\(status, privacy: .public)")
+                if key.transport == .background, Self.isBackgroundFileError(nsError) {
+                    markBackgroundSessionFailedLocked(reason: "block error \(nsError.code)")
+                }
+            }
+            if failure != .forbidden, key.transport == .foreground, !appIsActive {
+                waiter.reservedBlocks.removeValue(forKey: info.blockIndex)
+                waiter.parkedBlocks.insert(info.blockIndex)
+                lock.unlock()
+                scheduleAvailable(for: waiter)
+                return
+            }
+            if failure != .forbidden, waiter.transport == .background, backgroundHealth == .failed {
+                let switched = switchTransportLocked(waiter, to: .foreground)
+                lock.unlock()
+                cancelTasks(keys: switched.keys)
+                scheduleAvailable(for: waiter)
+                finishIfReady(info.transferID)
+                return
             }
             if failure != .forbidden,
                (waiter.blockRetries[info.blockIndex] ?? 0) < 2 {
