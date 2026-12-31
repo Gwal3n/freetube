@@ -416,6 +416,10 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             if let initialProgress { waiter.onProgress(initialProgress) }
             if transport == .foreground {
                 startBackgroundProbeIfNeeded(with: waiter.request)
+                Task { @MainActor in
+                    guard LogFileWriter.shared.isEnabled else { return }
+                    self.runControlsOnce()
+                }
             }
             scheduleAvailable(for: waiter)
             finishIfReady(waiter.transferID)
@@ -550,6 +554,33 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         lock.lock()
         markBackgroundSessionFailedLocked(reason: reason)
         lock.unlock()
+    }
+
+    private static let controlPrefix = "FreeTubeControl:"
+    @MainActor private var ranControls = false
+
+    @MainActor private func runControlsOnce() {
+        guard !ranControls, let url = URL(string: "https://www.apple.com/library/test/success.html") else { return }
+        ranControls = true
+        let config = URLSessionConfiguration.background(withIdentifier: "\(Self.sessionPrefix).control.\(UUID().uuidString)")
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.sessionSendsLaunchEvents = false
+        config.timeoutIntervalForResource = 60
+        let fresh = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        for (name, session) in [("foreground", foregroundSession), ("existing", backgroundSession), ("fresh", fresh)] {
+            let task = session.downloadTask(with: url)
+            task.taskDescription = Self.controlPrefix + name
+            log.info("Control started: \(name, privacy: .public)")
+            task.resume()
+            Task.detached(priority: .utility) { [weak self] in
+                try? await Task.sleep(for: .seconds(45))
+                guard task.state != .completed else { return }
+                self?.logBackgroundProbeTask(task, phase: "control \(name) timeout")
+                task.cancel()
+            }
+        }
     }
 
     private func startBackgroundProbeIfNeeded(with request: URLRequest) {
@@ -784,6 +815,15 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
+        if let label = downloadTask.taskDescription, label.hasPrefix(Self.controlPrefix) {
+            do {
+                let bytes = try Data(contentsOf: location).count
+                log.info("\(label, privacy: .public) readable temp file bytes=\(bytes, privacy: .public)")
+            } catch {
+                log.error("\(label, privacy: .public) temp read failed: \(Self.fileFailure(error as NSError), privacy: .public)")
+            }
+            return
+        }
         let taskID = downloadTask.taskIdentifier
         let key = TaskKey(transport: transport(for: session), taskID: taskID)
         guard let info = Self.decodeTaskInfo(downloadTask.taskDescription) else { return }
@@ -830,6 +870,12 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let label = task.taskDescription, label.hasPrefix(Self.controlPrefix) {
+            let result = error.map { Self.fileFailure($0 as NSError) } ?? "none"
+            log.info("\(label, privacy: .public) completed error=\(result, privacy: .public)")
+            logBackgroundProbeTask(task, phase: label)
+            return
+        }
         let key = TaskKey(transport: transport(for: session), taskID: task.taskIdentifier)
         if key.transport == .background,
            handleBackgroundProbeCompletion(key: key, response: task.response, error: error) {
