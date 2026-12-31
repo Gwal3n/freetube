@@ -111,6 +111,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
     }
     private var backgroundHealth: BackgroundHealth = .unknown
     private var backgroundProbeTaskID: Int?
+    private var backgroundProbeRetryAt: Date?
     private var backgroundSessionInstance: URLSession?
     private var foregroundSessionInstance: URLSession?
     private var waiters: [String: Waiter] = [:]
@@ -526,10 +527,21 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         return codes.joined(separator: " -> ")
     }
 
+    private static func storageDiagnostic() -> String {
+        let fm = FileManager.default
+        let root = transfersRoot
+        let exists = fm.fileExists(atPath: root.path)
+        let writable = fm.isWritableFile(atPath: root.path)
+        let capacity = (try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage ?? 0
+        return "rootExists=\(exists) writable=\(writable) free=\(capacity)"
+    }
+
     private func markBackgroundSessionFailedLocked(reason: String) {
         guard backgroundHealth != .failed else { return }
         backgroundHealth = .failed
         backgroundProbeTaskID = nil
+        backgroundProbeRetryAt = nil
         UserDefaults.standard.set(Date(), forKey: Self.backgroundFailedKey)
         log.notice("Background session unavailable: \(reason, privacy: .public)")
     }
@@ -542,7 +554,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
 
     private func startBackgroundProbeIfNeeded(with request: URLRequest) {
         lock.lock()
-        guard backgroundHealth == .unknown, backgroundProbeTaskID == nil else {
+        let retryDue = backgroundProbeRetryAt.map { $0 <= Date() } ?? true
+        guard backgroundHealth == .unknown, backgroundProbeTaskID == nil, retryDue else {
             lock.unlock()
             return
         }
@@ -562,11 +575,40 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         backgroundProbeTaskID = task.taskIdentifier
         lock.unlock()
         task.resume()
-        log.info("Probing background session")
+        let taskID = task.taskIdentifier
+        log.info("Probing background session task=\(taskID, privacy: .public) host=\(probe.url?.host ?? "unknown", privacy: .public)")
 
         Task.detached(priority: .utility) { [weak self] in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
-            self?.backgroundProbeTimedOut(taskID: task.taskIdentifier)
+            self?.logBackgroundProbeSnapshot(taskID: taskID)
+            try? await Task.sleep(nanoseconds: 24_000_000_000)
+            self?.backgroundProbeTimedOut(taskID: taskID)
+        }
+    }
+
+    private func logBackgroundProbeSnapshot(taskID: Int) {
+        lock.lock()
+        let tracked = backgroundProbeTaskID == taskID && backgroundHealth == .unknown
+        lock.unlock()
+        guard tracked else { return }
+        backgroundSession.getAllTasks { [weak self] tasks in
+            guard let self else { return }
+            guard let task = tasks.first(where: { $0.taskIdentifier == taskID }) else {
+                self.log.notice("Background probe 6s: task \(taskID, privacy: .public) not present in session")
+                return
+            }
+            self.logBackgroundProbeTask(task, phase: "6s")
+        }
+    }
+
+    private func logBackgroundProbeTask(_ task: URLSessionTask, phase: String) {
+        let status = (task.response as? HTTPURLResponse)?.statusCode ?? -1
+        let error = task.error.map { Self.fileFailure($0 as NSError) } ?? "none"
+        let storage = Self.storageDiagnostic()
+        log.notice("Background probe \(phase, privacy: .public): task=\(task.taskIdentifier, privacy: .public) state=\(task.state.rawValue, privacy: .public) received=\(task.countOfBytesReceived, privacy: .public) expected=\(task.countOfBytesExpectedToReceive, privacy: .public) status=\(status, privacy: .public) error=\(error, privacy: .public) storage=\(storage, privacy: .public)")
+        Task { @MainActor [log = self.log] in
+            let app = UIApplication.shared
+            log.info("Background probe \(phase, privacy: .public): appState=\(app.applicationState.rawValue, privacy: .public) protectedData=\(app.isProtectedDataAvailable, privacy: .public) backgroundTime=\(app.backgroundTimeRemaining, privacy: .public)")
         }
     }
 
@@ -577,11 +619,16 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             return
         }
         backgroundProbeTaskID = nil
+        backgroundProbeRetryAt = Date().addingTimeInterval(300)
         lock.unlock()
-        log.notice("Background session probe timed out")
-        backgroundSession.getAllTasks { tasks in
-            for task in tasks where task.taskIdentifier == taskID {
+        log.notice("Background session probe timed out after 30s; retrying in 5 minutes")
+        backgroundSession.getAllTasks { [weak self] tasks in
+            guard let self else { return }
+            if let task = tasks.first(where: { $0.taskIdentifier == taskID }) {
+                self.logBackgroundProbeTask(task, phase: "timeout")
                 task.cancel()
+            } else {
+                self.log.notice("Background probe timeout: task \(taskID, privacy: .public) missing")
             }
         }
     }
@@ -595,20 +642,29 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         lock.unlock()
         if let error {
             let nsError = error as NSError
+            let summary = Self.fileFailure(nsError)
             if Self.isBackgroundFileError(nsError) {
-                markBackgroundSessionFailed(reason: "probe error \(Self.fileFailure(nsError))")
+                markBackgroundSessionFailed(reason: "probe error \(summary)")
             } else {
                 lock.lock()
-                if backgroundProbeTaskID == key.taskID { backgroundProbeTaskID = nil }
+                if backgroundProbeTaskID == key.taskID {
+                    backgroundProbeTaskID = nil
+                    backgroundProbeRetryAt = Date().addingTimeInterval(300)
+                }
                 lock.unlock()
+                log.notice("Background session probe error: \(summary, privacy: .public)")
             }
             return true
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard status == 206 || (200..<300).contains(status) else {
             lock.lock()
-            if backgroundProbeTaskID == key.taskID { backgroundProbeTaskID = nil }
+            if backgroundProbeTaskID == key.taskID {
+                backgroundProbeTaskID = nil
+                backgroundProbeRetryAt = Date().addingTimeInterval(300)
+            }
             lock.unlock()
+            log.notice("Background session probe rejected: status=\(status, privacy: .public)")
             return true
         }
         lock.lock()
@@ -767,6 +823,8 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
             taskOutcomes[key] = .success(info.isWholeFile ? size : info.expectedLength)
         } catch {
             taskOutcomes[key] = .failure(.incompleteTransfer)
+            let nsError = error as NSError
+            log.error("[\(info.transferID, privacy: .public)] block \(info.blockIndex, privacy: .public) could not stage file: \(Self.fileFailure(nsError), privacy: .public) status=\(status, privacy: .public) size=\(size, privacy: .public) expected=\(info.expectedLength, privacy: .public)")
         }
         lock.unlock()
     }
@@ -807,7 +865,7 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         if let failure {
             if let error {
                 let nsError = error as NSError
-                log.error("[\(info.transferID, privacy: .public)] block \(info.blockIndex, privacy: .public) failed error=\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public) status=\(status, privacy: .public)")
+                log.error("[\(info.transferID, privacy: .public)] block \(info.blockIndex, privacy: .public) failed error=\(Self.fileFailure(nsError), privacy: .public) status=\(status, privacy: .public)")
                 if key.transport == .background, Self.isBackgroundFileError(nsError) {
                     markBackgroundSessionFailedLocked(reason: "block error \(Self.fileFailure(nsError))")
                 }
