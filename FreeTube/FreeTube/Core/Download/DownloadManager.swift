@@ -537,6 +537,54 @@ final class DownloadManager {
         }
     }
 
+    /// AVFoundation cancels exports when an app loses background runtime. The completed source
+    /// tracks stay intact, so retry the merge once the app can run it in the foreground.
+    private func muxWithForegroundRetry(
+        video: URL,
+        audio: URL,
+        destination: URL,
+        videoID: String
+    ) async throws {
+        let maxAttempts = 3
+        var lastError: NSError?
+        for attempt in 1...maxAttempts {
+            do {
+                try await mediaFinalizer.mux(video: video, audio: audio, destination: destination)
+                return
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                let nsError = error as NSError
+                guard Self.isInterruptedMux(error) else {
+                    log.error("download[\(videoID, privacy: .public)] mux failed: \(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)")
+                    throw DownloadFailure.remuxFailed
+                }
+                lastError = nsError
+                guard attempt < maxAttempts else { break }
+                log.notice("download[\(videoID, privacy: .public)] mux interrupted (\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)); retrying when foreground attempt \(attempt + 1, privacy: .public)/\(maxAttempts, privacy: .public)")
+                try await waitForForegroundForMux()
+                try Task.checkCancellation()
+            }
+        }
+        let reason = lastError.map { "\($0.domain)/\($0.code)" } ?? "unknown"
+        log.error("download[\(videoID, privacy: .public)] mux failed after retries: \(reason, privacy: .public)")
+        throw DownloadFailure.remuxFailed
+    }
+
+    private func waitForForegroundForMux() async throws {
+        let deadline = Date().addingTimeInterval(30)
+        while !BackgroundTransferService.shared.isAppActive, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(500))
+            try Task.checkCancellation()
+        }
+    }
+
+    private static func isInterruptedMux(_ error: Error) -> Bool {
+        if error is MediaMuxer.Interrupted { return true }
+        let nsError = error as NSError
+        return nsError.domain == "AVFoundationErrorDomain" && nsError.code == -11847
+    }
+
     /// Retries on CDN 403 with the next alternate itag.
     private func downloadFallbackMedia(
         from url: URL,
@@ -619,8 +667,8 @@ final class DownloadManager {
             }
             try Task.checkCancellation()
             phaseByVideoID[video.id] = "muxing"
-            try await mediaFinalizer.mux(
-                video: temporaryVideo, audio: temporaryAudio, destination: destination
+            try await muxWithForegroundRetry(
+                video: temporaryVideo, audio: temporaryAudio, destination: destination, videoID: video.id
             )
             try Task.checkCancellation()
             return

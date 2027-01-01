@@ -133,6 +133,12 @@ nonisolated final class BackgroundTransferService: NSObject, URLSessionDownloadD
         _ = backgroundSession
     }
 
+    var isAppActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return appIsActive
+    }
+
     func updateAppActive(_ active: Bool) {
         lock.lock()
         guard appIsActive != active else {

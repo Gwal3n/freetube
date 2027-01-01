@@ -6,58 +6,64 @@ import Foundation
 nonisolated enum MediaMuxer {
     private static let log = AppLog(subsystem: "com.leshko.freetube", category: "DownloadManager")
 
+    struct Interrupted: Error {}
+
     /// Video plus audio into one MP4. False when the composition, the export or the result is unusable.
     static func combine(video: URL, audio: URL, into destination: URL) async -> Bool {
-        let composition = AVMutableComposition()
         do {
-            let videoAsset = AVURLAsset(url: video)
-            let audioAsset = AVURLAsset(url: audio)
-            let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
-            let audioTracks = try await audioAsset.loadTracks(withMediaType: .audio)
-            guard let sourceVideo = videoTracks.first,
-                  let sourceAudio = audioTracks.first,
-                  let videoTrack = composition.addMutableTrack(
-                      withMediaType: .video,
-                      preferredTrackID: kCMPersistentTrackID_Invalid
-                  ),
-                  let audioTrack = composition.addMutableTrack(
-                      withMediaType: .audio,
-                      preferredTrackID: kCMPersistentTrackID_Invalid
-                  ) else {
-                log.error("mux: no readable tracks videoTracks=\(videoTracks.count) audioTracks=\(audioTracks.count)")
-                return false
-            }
-            let videoDuration = measuredDuration(of: try await videoAsset.load(.duration), file: video)
-            let audioDuration = measuredDuration(of: try await audioAsset.load(.duration), file: audio)
-            try videoTrack.insertTimeRange(
-                CMTimeRange(start: .zero, duration: videoDuration),
-                of: sourceVideo,
-                at: .zero
-            )
-            videoTrack.preferredTransform = try await sourceVideo.load(.preferredTransform)
-            try audioTrack.insertTimeRange(
-                CMTimeRange(start: .zero, duration: audioDuration),
-                of: sourceAudio,
-                at: .zero
-            )
-            let longest = CMTimeMaximum(videoDuration, audioDuration)
-            guard await export(composition, to: destination, expected: longest) else { return false }
-            let output = AVURLAsset(url: destination)
-            do {
-                guard let video = try await output.loadTracks(withMediaType: .video).first,
-                      let audio = try await output.loadTracks(withMediaType: .audio).first,
-                      try hasSamples(in: output, track: video, endingAt: videoDuration.seconds),
-                      try hasSamples(in: output, track: audio, endingAt: audioDuration.seconds) else {
-                    throw DownloadFailure.validationFailed
-                }
-            } catch {
-                try? FileManager.default.removeItem(at: destination)
-                throw error
-            }
+            try await combineThrowing(video: video, audio: audio, into: destination)
             return true
         } catch {
-            log.error("mux: insert failed: \(error, privacy: .public)")
+            log.error("mux: combine failed: \(errorChain((error as NSError)), privacy: .public)")
             return false
+        }
+    }
+
+    static func combineThrowing(video: URL, audio: URL, into destination: URL) async throws {
+        let composition = AVMutableComposition()
+        let videoAsset = AVURLAsset(url: video)
+        let audioAsset = AVURLAsset(url: audio)
+        let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
+        let audioTracks = try await audioAsset.loadTracks(withMediaType: .audio)
+        guard let sourceVideo = videoTracks.first,
+              let sourceAudio = audioTracks.first,
+              let videoTrack = composition.addMutableTrack(
+                  withMediaType: .video,
+                  preferredTrackID: kCMPersistentTrackID_Invalid
+              ),
+              let audioTrack = composition.addMutableTrack(
+                  withMediaType: .audio,
+                  preferredTrackID: kCMPersistentTrackID_Invalid
+              ) else {
+            log.error("mux: no readable tracks videoTracks=\(videoTracks.count) audioTracks=\(audioTracks.count)")
+            throw DownloadFailure.remuxFailed
+        }
+        let videoDuration = measuredDuration(of: try await videoAsset.load(.duration), file: video)
+        let audioDuration = measuredDuration(of: try await audioAsset.load(.duration), file: audio)
+        try videoTrack.insertTimeRange(
+            CMTimeRange(start: .zero, duration: videoDuration),
+            of: sourceVideo,
+            at: .zero
+        )
+        videoTrack.preferredTransform = try await sourceVideo.load(.preferredTransform)
+        try audioTrack.insertTimeRange(
+            CMTimeRange(start: .zero, duration: audioDuration),
+            of: sourceAudio,
+            at: .zero
+        )
+        let longest = CMTimeMaximum(videoDuration, audioDuration)
+        try await exportThrowing(composition, to: destination, expected: longest)
+        let output = AVURLAsset(url: destination)
+        do {
+            guard let video = try await output.loadTracks(withMediaType: .video).first,
+                  let audio = try await output.loadTracks(withMediaType: .audio).first,
+                  try hasSamples(in: output, track: video, endingAt: videoDuration.seconds),
+                  try hasSamples(in: output, track: audio, endingAt: audioDuration.seconds) else {
+                throw DownloadFailure.remuxFailed
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
         }
     }
 
@@ -133,37 +139,68 @@ nonisolated enum MediaMuxer {
         return false
     }
 
+    private static func errorChain(_ error: NSError) -> String {
+        var parts = ["\(error.domain)/\(error.code)"]
+        var current = error
+        for _ in 0..<3 {
+            guard let next = current.userInfo[NSUnderlyingErrorKey] as? NSError else { break }
+            parts.append("\(next.domain)/\(next.code)")
+            current = next
+        }
+        return parts.joined(separator: " -> ")
+    }
+
     private static func export(
         _ asset: AVAsset,
         to destination: URL,
         expected: CMTime
     ) async -> Bool {
+        do {
+            try await exportThrowing(asset, to: destination, expected: expected)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func exportThrowing(
+        _ asset: AVAsset,
+        to destination: URL,
+        expected: CMTime
+    ) async throws {
         guard let exporter = AVAssetExportSession(
             asset: asset,
             presetName: AVAssetExportPresetPassthrough
-        ) else { return false }
+        ) else { throw DownloadFailure.remuxFailed }
         try? FileManager.default.removeItem(at: destination)
         exporter.outputURL = destination
         exporter.outputFileType = .mp4
         exporter.shouldOptimizeForNetworkUse = true
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                exporter.exportAsynchronously { continuation.resume() }
+        let outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<AVAssetExportSession.Status, Never>) in
+                exporter.exportAsynchronously { continuation.resume(returning: exporter.status) }
             }
         } onCancel: {
             exporter.cancelExport()
         }
-        guard exporter.status == .completed else {
-            let reason = exporter.error.map { "\(($0 as NSError).domain)/\(($0 as NSError).code)" } ?? "none"
-            log.error("mux: export status=\(exporter.status.rawValue) error=\(reason)")
+        guard outcome == .completed else {
+            let reason = exporter.error.map { Self.errorChain($0 as NSError) } ?? "none"
+            if outcome == .cancelled {
+                log.notice("mux: export interrupted error=\(reason, privacy: .public)")
+            } else {
+                log.error("mux: export status=\(outcome.rawValue, privacy: .public) error=\(reason, privacy: .public)")
+            }
             try? FileManager.default.removeItem(at: destination)
-            return false
+            if outcome == .cancelled {
+                if Task.isCancelled { throw CancellationError() }
+                throw Interrupted()
+            }
+            throw exporter.error ?? DownloadFailure.remuxFailed
         }
         guard await hasExpectedDuration(destination, expected: expected) else {
             try? FileManager.default.removeItem(at: destination)
-            return false
+            throw DownloadFailure.remuxFailed
         }
-        return true
     }
 
     /// A wrong length is the failure this guards against, so a mismatch counts as failure. The boxes

@@ -56,9 +56,13 @@ final class DownloadMediaFinalizer {
 
     /// Combines DASH video and audio. AVFoundation copies both tracks without re-encoding.
     func mux(video: URL, audio: URL, destination: URL) async throws {
-        guard await MediaMuxer.combine(video: video, audio: audio, into: destination) else {
-            log.error("mux failed for \(destination.lastPathComponent, privacy: .public)")
-            throw DownloadFailure.remuxFailed
+        do {
+            try await MediaMuxer.combineThrowing(video: video, audio: audio, into: destination)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            log.error("mux failed for \(destination.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+            throw error
         }
         log.info("mux via AVFoundation: \(destination.lastPathComponent, privacy: .public)")
 
