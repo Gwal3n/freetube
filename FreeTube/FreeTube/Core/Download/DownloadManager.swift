@@ -548,6 +548,8 @@ final class DownloadManager {
         let maxAttempts = 3
         var lastError: NSError?
         for attempt in 1...maxAttempts {
+            try await waitForForegroundForMux()
+            try Task.checkCancellation()
             do {
                 try await mediaFinalizer.mux(video: video, audio: audio, destination: destination)
                 return
@@ -562,8 +564,6 @@ final class DownloadManager {
                 lastError = nsError
                 guard attempt < maxAttempts else { break }
                 log.notice("download[\(videoID, privacy: .public)] mux interrupted (\(nsError.domain, privacy: .public)/\(nsError.code, privacy: .public)); retrying when foreground attempt \(attempt + 1, privacy: .public)/\(maxAttempts, privacy: .public)")
-                try await waitForForegroundForMux()
-                try Task.checkCancellation()
             }
         }
         let reason = lastError.map { "\($0.domain)/\($0.code)" } ?? "unknown"
@@ -572,8 +572,9 @@ final class DownloadManager {
     }
 
     private func waitForForegroundForMux() async throws {
-        let deadline = Date().addingTimeInterval(30)
-        while !BackgroundTransferService.shared.isAppActive, Date() < deadline {
+        guard !BackgroundTransferService.shared.isAppActive else { return }
+        log.info("Mux waiting for foreground")
+        while !BackgroundTransferService.shared.isAppActive {
             try await Task.sleep(for: .milliseconds(500))
             try Task.checkCancellation()
         }
